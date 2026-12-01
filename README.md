@@ -1,1 +1,79 @@
-# locale-expense-projection
+# Locale Expense Projection
+
+A read-only web app that shows whether local church giving covers the bills, lets you try "what if" levers, and ranks which bills get paid first. Data lives in a private Google Sheet; the app is a static page on GitHub Pages. No server, no hosting cost.
+
+```
+Google Sheet (data)  <-- treasurer edits here
+      ^  read-only, Google sign-in
+Static page on GitHub Pages  <-- everyone opens one link
+```
+
+Try it now with sample data: `python3 -m http.server 8000` in this folder, then open http://localhost:8000. With no Google settings filled in, the app runs on built-in sample data.
+
+## Setup (one time)
+
+### 1. Create the sheet
+1. In Google Sheets, create a new spreadsheet in a church-owned Google account.
+2. Add six tabs named exactly: `Expenses`, `Participation`, `Settings`, `Exceptions`, `DistrictHelp`, `Scenarios`.
+3. In each tab use **File > Import > Upload** with the matching file from `template/` and choose "Replace current sheet". (Regenerate fresh sample dates any time with `node scripts/make-template.mjs`.)
+4. Replace the sample rows with your real data. Enter percentages and dates as plain numbers and dates (for example `50`, not `50%`).
+5. Share the sheet with each person who should see it (Viewer is enough).
+
+### 2. Create the Google sign-in (free, about 10 minutes)
+1. Go to <https://console.cloud.google.com>, create a project (for example "Locale Expense Projection").
+2. **APIs & Services > Library**: enable **Google Sheets API**.
+3. **APIs & Services > OAuth consent screen**: choose External (or Internal for a Workspace domain), fill in app name and your email, and add the scope `.../auth/spreadsheets.readonly`. Under **Test users**, add everyone who will sign in (up to 100 while the app stays in "Testing").
+4. **Credentials > Create credentials > OAuth client ID > Web application**. Under **Authorized JavaScript origins** add your site, for example `https://<your-github-user>.github.io` (and `http://localhost:8000` for local testing).
+5. Copy the **Client ID** (it is not a secret).
+
+### 3. Point the app at your sheet
+Edit `js/config.js`:
+- `GOOGLE_CLIENT_ID`: the client ID from step 2.
+- `SHEET_ID`: the long ID in the sheet's URL (`docs.google.com/spreadsheets/d/<THIS>/edit`).
+
+The sheet ID and client ID are safe to publish. Access is controlled by who the sheet is shared with.
+
+### 4. Publish
+Push the repo to GitHub, then **Settings > Pages > Deploy from a branch > main / root**. Share the `https://<user>.github.io/<repo>/` link. Every push redeploys within about a minute, and users get the new version on their next page load. Sheet changes show up within `REFRESH_SECONDS` (default 60) or on Refresh.
+
+## Sheet reference
+
+**Expenses** (columns are matched by header name, so order does not matter; sort by Priority rank if you like)
+
+| Column | Notes |
+|---|---|
+| Priority rank | 1 = pay first. Use 2.5 to slot between 2 and 3. Blank = last. Ties: larger late fee first, then earlier due date. |
+| Name, Estimated amount | Update the estimate when a bill's typical amount changes. |
+| Frequency | weekly, biweekly, monthly, quarterly, semiannual, annual, one-time |
+| Next due date | After a bill is paid, advance this to the next due date. |
+| Category, Required or optional | Labels only. |
+| F-10 submitted / approved date | An approved date is a **standing approval**: reused every period, no waiting. With only a submitted date, payment is held until submitted + 14 days. With neither, the app assumes you submit today (earliest possible approval: today + 14 days) and flags "At risk" once due date minus 14 days has passed. |
+| F-10 paid by / reimbursed date | Paid by filled and reimbursed blank = the church still owes that person. A one-time expense with a reimbursed date is treated as finished. |
+| Late fee type / amount / grace days / repeats monthly | `flat` (dollars) or `percent`. A fee applies once the payment is later than due date + grace days, and repeats every 30 days if "repeats monthly" is yes. |
+
+**Participation** (one row per Sunday): Sunday date, Total given, Givers, Total members, Local %. Leave Local % blank to use the default (2nd and 5th Sundays = 0, others 100); enter e.g. `50` for a split week. Participation % and average per giver are computed by the app.
+
+**Settings** (Setting / Value): `Cash on hand`, `Cash as-of date`, `Baseline window weeks` (13). Update cash on hand and its date regularly; the projection restarts from it.
+
+**Exceptions**: Date, Local % for *future* known split weeks.
+
+**DistrictHelp**: committed district money (Start date, Amount, Type `one-time` or `monthly`, End date).
+
+**Scenarios**: named lever sets (Participation pct, Avg per giver, Expense cut pct, District help amount/type/start/end). Blank = use the sheet baseline.
+
+## How the projection works
+- **Baseline**: last 13 weeks with any local share, each weighted by its Local %. Participation % = givers / members; average per giver = total given / givers. Weekly local income = members x participation x average x Local %.
+- **Simulation** (day by day, 52 weeks): income arrives on Sundays; each day, due bills that are F-10-cleared are tried in rank order and paid whenever cash covers them in full. A bill that does not fit is skipped and lower-ranked bills still pay (skip-ahead). Late fees are added at payment time.
+- **Levers** (not saved): giving, cut recurring expenses, district help (one-time or monthly), payment timing (hold a bill N days), plus a what-if new expense and drag-to-reorder. Use **Copy ranks** to paste a new order back into the sheet.
+- Projections are computed in the browser and never stored.
+
+## Adding a Payments tab later
+Data loading goes through `js/data.js` (`TABS`, one parser per tab). A Payments tab (date paid, expense, amount, late fee, due date covered) can be added as another parser and fed into `simulate` to enable cash history and paid/unpaid status.
+
+## Tests
+```
+node --test tests/model.test.mjs tests/data.test.mjs      # model + parsers
+python3 -m http.server 8765 &                              # then, with Chrome:
+chrome --headless=new --virtual-time-budget=8000 --dump-dom http://127.0.0.1:8765/tests/smoke.html   # UI smoke test, see #out
+```
+`tests/phone.html` previews the layout at 390px.
