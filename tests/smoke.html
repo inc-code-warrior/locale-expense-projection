@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>smoke</title>
+<!-- Drives the real app in an iframe. Run: see README "Tests". Result is written to #out. -->
+<iframe id="f" src="../index.html?demo" style="width:1300px;height:2000px"></iframe>
+<pre id="out">running</pre>
+<script>
+const f = document.getElementById('f');
+const results = [];
+const check = (name, ok, info = '') => results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${info ? ' :: ' + info : ''}`);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+f.addEventListener('load', async () => {
+  try {
+    await wait(400);
+    const d = f.contentDocument, w = f.contentWindow;
+    const $ = (id) => d.getElementById(id);
+    const fire = (el, type = 'input') => el.dispatchEvent(new w.Event(type, { bubbles: true }));
+    const kpi = () => d.querySelector('#kpis .kpi .value').textContent.trim();
+    const errs = [];
+    w.addEventListener('error', (e) => errs.push(e.message));
+
+    check('app visible', !$('app').hidden);
+    check('4 KPI tiles', d.querySelectorAll('#kpis .kpi').length === 4);
+    check('cash chart drawn', !!d.querySelector('#chart-cash svg polyline'));
+    check('income chart bars', d.querySelectorAll('#chart-income .bar').length > 10);
+    check('priority rows', d.querySelectorAll('#priority tr[data-name]').length >= 10);
+    check('funding line shown', !!d.querySelector('#priority tr.line-row'));
+    check('owed badge for reimbursement', d.querySelector('#priority').innerHTML.includes('owed to Member A'));
+    check('pending F-10 badge', d.querySelector('#priority').innerHTML.includes('Pending'));
+
+    const before = kpi();
+    $('in-part').value = 70; fire($('in-part'));
+    const after = kpi();
+    check('participation lever changes shortfall -> surplus', before !== after && d.querySelector('#kpis .kpi .label').textContent.includes('surplus'), `${before} -> ${after}`);
+    check('baseline ghost line appears when levers change', !!d.querySelector('#chart-cash .line-base'));
+    $('btn-reset').click();
+    check('reset restores', kpi() === before);
+
+    $('in-cut').value = 20; fire($('in-cut'));
+    check('expense cut changes KPI', kpi() !== before, kpi());
+    $('btn-reset').click();
+
+    $('scenario').value = 'Push participation to 60%'; fire($('scenario'), 'change');
+    check('scenario sets participation slider', Number($('in-part').value) === 60);
+    $('compare').value = 'Trim recurring 10%'; fire($('compare'), 'change');
+    check('compare table has 3 columns', d.querySelectorAll('#compare-table tr:first-child th').length === 4);
+    $('btn-reset').click();
+
+    $('in-help-amt').value = 1000; fire($('in-help-amt'));
+    check('district help auto-fills a start date', $('in-help-start').value !== '');
+    $('btn-reset').click();
+
+    $('btn-add-delay').click();
+    check('delay row added', d.querySelectorAll('#delays .delay-row').length === 1);
+    d.querySelector('#delays .delay-row input').value = 20; fire(d.querySelector('#delays .delay-row input'));
+    d.querySelector('#delays [data-del]').click();
+    check('delay row removed', d.querySelectorAll('#delays .delay-row').length === 0);
+
+    $('x-name').value = 'Roof repair'; $('x-amt').value = 9000; $('x-rank').value = 0.5; $('x-approved').checked = true;
+    $('btn-add-extra').click();
+    const first = d.querySelector('#priority tr[data-name]').dataset.name;
+    check('what-if expense inserted at rank 0.5', first.startsWith('Roof repair'), first);
+    d.querySelector('#extras button').click();
+    check('what-if expense removed', !d.querySelector('#priority').innerHTML.includes('Roof repair'));
+
+    // toggle an expense off
+    const cb = d.querySelector('#priority input[data-toggle="Facility lease"]');
+    cb.checked = false; fire(cb, 'change');
+    check('toggle off strikes row', !!d.querySelector('#priority tr.off'));
+    $('btn-reset').click();
+
+    // drag reorder: move the last row onto the first
+    const rows = () => [...d.querySelectorAll('#priority tr[data-name]')];
+    const lastName = rows().at(-1).dataset.name;
+    const dt = new w.DataTransfer();
+    rows().at(-1).dispatchEvent(new w.DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+    const tgt = rows()[0];
+    tgt.dispatchEvent(new w.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    tgt.dispatchEvent(new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    check('drag-reorder moves row to top', rows()[0].dataset.name === lastName, rows()[0].dataset.name);
+    check('copy/undo buttons shown after reorder', !$('btn-copy').hidden && !$('btn-order-reset').hidden);
+    $('btn-order-reset').click();
+    check('undo reorder restores', rows()[0].dataset.name === 'Facility lease');
+
+    d.querySelector('.tableview summary').click();
+    check('table view present', d.querySelectorAll('#table-cash tr').length > 40);
+    check('no uncaught errors', errs.length === 0, errs.join(';'));
+  } catch (e) {
+    check('smoke harness', false, e.stack || e.message);
+  }
+  document.getElementById('out').textContent = results.join('\n') + `\nSUMMARY ${results.filter((r) => r.startsWith('PASS')).length}/${results.length}`;
+});
+</script>
