@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  defaultLocalPct, localPctFor, computeBaseline, occurrences, f10Status, lateFee,
+  simulate, emptyLevers, waterfall, addDays, addMonths,
+} from '../js/model.js';
+
+// 2026-11-01 is a Sunday: 1st, 8th(2nd), 15th, 22nd, 29th (5th).
+test('2nd and 5th Sundays default to district', () => {
+  assert.equal(defaultLocalPct('2026-11-01'), 100);
+  assert.equal(defaultLocalPct('2026-11-08'), 0);
+  assert.equal(defaultLocalPct('2026-11-15'), 100);
+  assert.equal(defaultLocalPct('2026-11-22'), 100);
+  assert.equal(defaultLocalPct('2026-11-29'), 0);
+});
+
+test('exceptions override the default for split weeks', () => {
+  assert.equal(localPctFor('2026-11-15', [{ date: '2026-11-15', localPct: 50 }]), 50);
+  assert.equal(localPctFor('2026-11-15', []), 100);
+});
+
+test('baseline weights split weeks and ignores district weeks', () => {
+  const rows = [
+    { date: '2026-11-01', total: 1000, givers: 50, members: 100, localPct: 100 },
+    { date: '2026-11-08', total: 5000, givers: 90, members: 100, localPct: 0 }, // ignored
+    { date: '2026-11-15', total: 2000, givers: 50, members: 100, localPct: 50 },
+  ];
+  const b = computeBaseline(rows, 13);
+  assert.equal(b.participationPct, 50);
+  assert.ok(Math.abs(b.avgPerGiver - (1000 + 1000) / (50 + 25)) < 1e-9);
+  assert.equal(b.weeksUsed, 2);
+});
+
+test('occurrences clamp month ends without drifting', () => {
+  const e = { frequency: 'monthly', nextDue: '2026-01-31' };
+  assert.deepEqual(occurrences(e, '2026-04-30'), ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']);
+  assert.deepEqual(occurrences({ frequency: 'one-time', nextDue: '2026-05-01' }, '2026-04-30'), []);
+  assert.equal(addMonths('2026-01-31', 1, 31), '2026-02-28');
+});
+
+test('F-10 status and 2-week lead time', () => {
+  const today = '2026-11-30';
+  assert.equal(f10Status({ f10Approved: '2026-01-01', nextDue: '2026-12-01' }, today).key, 'approved');
+  const p = f10Status({ f10Submitted: '2026-11-20', nextDue: '2026-12-31' }, today);
+  assert.equal(p.key, 'pending');
+  assert.equal(p.projectedApproval, '2026-12-04');
+  assert.equal(f10Status({ nextDue: '2026-12-05' }, today).key, 'at-risk'); // submit-by 11-21 passed
+  assert.equal(f10Status({ nextDue: '2027-02-01' }, today).key, 'needs-submit');
+  const owed = f10Status({ f10Approved: '2026-11-01', f10PaidBy: 'Pat', nextDue: '2026-12-01' }, today);
+  assert.equal(owed.owedTo, 'Pat');
+});
+
+test('late fees: flat, percent, grace, monthly repeat', () => {
+  assert.equal(lateFee({ lateType: 'flat', lateAmount: 50, lateGrace: 5 }, 1000, 5), 0);
+  assert.equal(lateFee({ lateType: 'flat', lateAmount: 50, lateGrace: 5 }, 1000, 6), 50);
+  assert.equal(lateFee({ lateType: 'percent', lateAmount: 5, lateGrace: 0 }, 1000, 3), 50);
+  assert.equal(lateFee({ lateType: 'flat', lateAmount: 50, lateGrace: 0, lateRepeats: true }, 1000, 65), 150);
+  assert.equal(lateFee({ lateType: 'flat', lateAmount: 0 }, 1000, 99), 0);
+});
+
+const baseline = { members: 100, participationPct: 50, avgPerGiver: 20, weeklyGross: 1000, weeksUsed: 13 };
+const mk = (over = {}) => ({
+  rank: 1, name: 'Bill', estimatedAmount: 100, frequency: 'one-time', nextDue: '2026-12-02',
+  f10Approved: '2026-01-01', ...over,
+});
+const base = (expenses, cash = 0) => ({
+  expenses, baseline, cashOnHand: cash, asOf: '2026-11-29', today: '2026-11-29', exceptions: [],
+});
+
+test('income lands only on local Sundays; 11-29 is a district 5th Sunday', () => {
+  const r = simulate(base([], 0), emptyLevers(), 3);
+  // asOf 11-29 (district, 0), 12-06 (2nd? Dec 6 is 1st Sunday -> local), 12-13 (2nd -> district), 12-20 local
+  assert.equal(r.metrics.annualIncome, 2000);
+});
+
+test('bill is paid on first local Sunday that covers it, with no fee inside grace', () => {
+  const e = mk({ estimatedAmount: 500, lateType: 'flat', lateAmount: 25, lateGrace: 7 });
+  const r = simulate(base([e], 0), emptyLevers(), 4);
+  const it = r.items[0];
+  assert.equal(it.paidOn, '2026-12-06'); // 1000 income on 12-06
+  assert.equal(it.fee, 0);
+});
+
+test('skip-ahead: a big high-rank bill does not block an affordable low-rank one', () => {
+  const big = mk({ name: 'Big', rank: 1, estimatedAmount: 5000 });
+  const small = mk({ name: 'Small', rank: 2, estimatedAmount: 300 });
+  const r = simulate(base([big, small], 400), emptyLevers(), 2);
+  const by = Object.fromEntries(r.items.map((i) => [i.name, i]));
+  assert.equal(by.Small.paidOn, '2026-12-02');
+  assert.equal(by.Big.paidOn, null);
+});
+
+test('rank decides which bill gets scarce cash first', () => {
+  const a = mk({ name: 'A', rank: 2, estimatedAmount: 400 });
+  const b = mk({ name: 'B', rank: 1, estimatedAmount: 400 });
+  const r = simulate(base([a, b], 500), emptyLevers(), 1);
+  const by = Object.fromEntries(r.items.map((i) => [i.name, i]));
+  assert.equal(by.B.paidOn, '2026-12-02');
+  assert.equal(by.A.paidOn, '2026-12-06'); // waits for Sunday income
+  const flipped = simulate(base([a, b], 500), { ...emptyLevers(), rankOverride: { A: 0 } }, 1);
+  const by2 = Object.fromEntries(flipped.items.map((i) => [i.name, i]));
+  assert.equal(by2.A.paidOn, '2026-12-02');
+  assert.equal(by2.B.paidOn, '2026-12-06');
+});
+
+test('unapproved F-10 blocks payment until submitted + 14 days', () => {
+  const e = mk({ f10Approved: null, f10Submitted: '2026-11-25', nextDue: '2026-12-02', estimatedAmount: 100 });
+  const r = simulate(base([e], 10000), emptyLevers(), 4);
+  assert.equal(r.items[0].paidOn, '2026-12-09');
+  assert.equal(r.items[0].daysLate, 7);
+});
+
+test('payment-timing lever delays payment and triggers the late fee', () => {
+  const e = mk({ estimatedAmount: 100, lateType: 'flat', lateAmount: 40, lateGrace: 3 });
+  const lev = { ...emptyLevers(), delays: { Bill: 10 } };
+  const r = simulate(base([e], 10000), lev, 4);
+  assert.equal(r.items[0].paidOn, '2026-12-12');
+  assert.equal(r.items[0].fee, 40);
+});
+
+test('reimbursed one-time expense drops out; outstanding one is owed to the payer', () => {
+  const done = mk({ name: 'Done', f10PaidBy: 'Pat', f10Reimbursed: '2026-11-20' });
+  const owed = mk({ name: 'Owed', f10PaidBy: 'Pat' });
+  const r = simulate(base([done, owed], 1000), emptyLevers(), 2);
+  assert.deepEqual(r.items.map((i) => i.name), ['Owed']);
+  assert.equal(r.items[0].owedTo, 'Pat');
+});
+
+test('expense cut applies to recurring only; disabled expenses vanish', () => {
+  const rec = mk({ name: 'Rec', frequency: 'monthly', estimatedAmount: 1000 });
+  const one = mk({ name: 'One', estimatedAmount: 1000 });
+  const r = simulate(base([rec, one], 100000), { ...emptyLevers(), expenseCutPct: 10 }, 1);
+  const by = Object.fromEntries(r.items.map((i) => [i.name, i]));
+  assert.equal(by.Rec.amount, 900);
+  assert.equal(by.One.amount, 1000);
+  const r2 = simulate(base([rec, one], 100000), { ...emptyLevers(), disabled: ['One'] }, 1);
+  assert.deepEqual(r2.items.map((i) => i.name), ['Rec']);
+});
+
+test('district help: one-time and monthly with end date', () => {
+  const lev = { ...emptyLevers(), districtHelp: [{ amount: 500, type: 'monthly', start: '2026-12-01', end: '2027-02-15' }] };
+  const r = simulate(base([], 0), lev, 20); // through 2027-04-18
+  const helpOnly = r.metrics.annualIncome - simulate(base([], 0), emptyLevers(), 20).metrics.annualIncome;
+  assert.equal(helpOnly, 1500); // Dec 1, Jan 1, Feb 1
+  const one = simulate(base([], 0), { ...emptyLevers(), districtHelp: [{ amount: 700, type: 'one-time', start: '2026-12-01' }] }, 4);
+  assert.equal(one.metrics.annualIncome - simulate(base([], 0), emptyLevers(), 4).metrics.annualIncome, 700);
+});
+
+test('break-even participation scales with expenses/income', () => {
+  const e = mk({ frequency: 'weekly', estimatedAmount: 400, nextDue: '2026-12-01' });
+  const r = simulate(base([e], 100000), emptyLevers(), 52);
+  const m = r.metrics;
+  assert.ok(Math.abs(m.breakEvenPct - (50 * m.annualExpenses) / m.annualIncome) < 1e-9);
+});
+
+test('waterfall marks the funding line by cumulative monthly cost', () => {
+  const ex = [
+    mk({ name: 'A', rank: 1, frequency: 'monthly', estimatedAmount: 1000 }),
+    mk({ name: 'B', rank: 2, frequency: 'monthly', estimatedAmount: 1000 }),
+    mk({ name: 'C', rank: 3, frequency: 'monthly', estimatedAmount: 1000 }),
+  ];
+  const w = waterfall(ex, emptyLevers(), 2500);
+  assert.deepEqual(w.map((r) => r.funded), [true, true, false]);
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+});
