@@ -1,11 +1,11 @@
 import { CONFIG } from './config.js';
-import { initAuth, getToken, signOut, signedIn } from './auth.js';
+import { initAuth, getToken, signOut, signedIn, signedInBefore } from './auth.js';
 import { fetchSheetValues, buildDataset, sampleDataset } from './data.js';
 import {
-  computeBaseline, simulate, emptyLevers, waterfall, f10Status, weeklyGross, localPctFor, defaultLocalPct,
-  addDays, diffDays, nextSundayOnOrAfter, FREQUENCIES, isRecurring,
+  computeBaseline, simulate, emptyLevers, fundingLine, fundsThrough, f10Status, weeklyGross, localPctFor, defaultLocalPct,
+  addDays, addMonths, diffDays, dayOfWeek, nextSundayOnOrAfter,
 } from './model.js';
-import { cashChart, incomeChart, money, shortDate, longDate, esc } from './charts.js';
+import { combinedChart, money, shortDate, longDate, esc } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
 const demoMode = !CONFIG.GOOGLE_CLIENT_ID || !CONFIG.SHEET_ID || new URLSearchParams(location.search).has('demo');
@@ -14,7 +14,8 @@ const todayStr = () => new Date().toLocaleDateString('en-CA'); // local date, YY
 
 const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
-  scenario: '', compare: '', loadedAt: null, timer: null,
+  scenario: '', compare: '', loadedAt: null, timer: null, sort: 'priority', expired: false,
+  horizon: 3, // months of bills shown in the Expenses table
 };
 
 // ---------- loading ---------------------------------------------------------------
@@ -87,122 +88,50 @@ function buildStaticControls() {
   $('compare').innerHTML = opts('Pick a scenario…');
   $('scenario').value = state.scenario;
   $('compare').value = state.compare;
-  $('x-freq').innerHTML = FREQUENCIES.map((f) => `<option>${f}</option>`).join('');
-  $('in-avg').max = Math.max(10, Math.ceil((state.baseline.avgPerGiver * 3) / 10) * 10);
 }
 
 function syncControls() {
   const L = state.levers, b = state.baseline;
   $('in-part').value = L.participationPct ?? b.participationPct;
-  $('in-avg').value = L.avgPerGiver ?? b.avgPerGiver;
   $('in-cut').value = L.expenseCutPct;
-  const h = L.districtHelp[0];
-  $('in-help-amt').value = h ? h.amount : '';
-  $('in-help-type').value = h ? h.type : 'one-time';
-  $('in-help-start').value = h?.start || '';
-  $('in-help-end').value = h?.end || '';
-  renderDelays();
-  renderExtras();
   outputs();
 }
 
 function outputs() {
   const b = state.baseline, L = state.levers;
-  const p = L.participationPct ?? b.participationPct, a = L.avgPerGiver ?? b.avgPerGiver;
-  const dp = p - b.participationPct, da = a - b.avgPerGiver;
-  const d = (x, f) => (Math.abs(x) < 0.05 ? '' : ` (${x > 0 ? '+' : ''}${f(x)})`);
-  $('o-part').textContent = `${p.toFixed(1)}%${d(dp, (x) => x.toFixed(1) + ' pts')}`;
-  $('o-avg').textContent = `${money(a, 2)}${d(da, (x) => money(x, 2))}`;
+  const p = L.participationPct ?? b.participationPct;
+  const dp = p - b.participationPct;
+  $('o-part').textContent = `${p.toFixed(1)}%${Math.abs(dp) < 0.05 ? '' : ` (${dp > 0 ? '+' : ''}${dp.toFixed(1)} pts)`}`;
   $('o-cut').textContent = `${L.expenseCutPct}%`;
+  const avg = L.avgPerGiver ?? b.avgPerGiver;
+  $('avg-note').textContent = `Average gift per giver: ${money(avg, 2)} a week${L.avgPerGiver === null ? ', from your Participation history' : ', from the selected scenario'}.`;
 }
 
 function readControls() {
   const L = state.levers, b = state.baseline;
-  const p = Number($('in-part').value), a = Number($('in-avg').value);
+  const p = Number($('in-part').value);
   L.participationPct = Math.abs(p - b.participationPct) < 0.01 ? null : p;
-  L.avgPerGiver = Math.abs(a - b.avgPerGiver) < 0.01 ? null : a;
   L.expenseCutPct = Number($('in-cut').value);
-  const amt = Number($('in-help-amt').value);
-  if (amt > 0) {
-    if (!$('in-help-start').value) $('in-help-start').value = addDays(state.today, 14);
-    L.districtHelp = [{
-      amount: amt, type: $('in-help-type').value,
-      start: $('in-help-start').value, end: $('in-help-end').value || null,
-    }];
-  } else L.districtHelp = [];
-  $('help-end-wrap').style.opacity = $('in-help-type').value === 'monthly' ? 1 : 0.4;
   outputs();
 }
 
-function renderDelays() {
-  const names = allExpenses().map((e) => e.name);
-  $('delays').innerHTML = Object.entries(state.levers.delays).map(([name, days]) => `
-    <div class="delay-row">
-      <select aria-label="Expense to delay">${names.map((n) => `<option ${n === name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
-      <input type="number" min="0" max="120" value="${days}" aria-label="Days to delay"> <span class="muted">days</span>
-      <button class="btn small" data-del="1" aria-label="Remove delay">×</button>
-    </div>`).join('');
-}
-
-function readDelays() {
-  const out = {};
-  $('delays').querySelectorAll('.delay-row').forEach((r) => {
-    const name = r.querySelector('select').value;
-    out[name] = Number(r.querySelector('input').value) || 0;
-  });
-  state.levers.delays = out;
-}
-
-function renderExtras() {
-  $('extras').innerHTML = state.levers.extraExpenses.map((e, i) =>
-    `<li>${esc(e.name)} ${money(e.estimatedAmount)} <button data-i="${i}" aria-label="Remove ${esc(e.name)}">×</button></li>`).join('');
-}
-
-const allExpenses = () => [...state.ds.expenses, ...state.levers.extraExpenses];
-
 function wire() {
-  for (const id of ['in-part', 'in-avg', 'in-cut', 'in-help-amt', 'in-help-type', 'in-help-start', 'in-help-end'])
-    $(id).addEventListener('input', () => { readControls(); render(); });
+  for (const id of ['in-part', 'in-cut']) $(id).addEventListener('input', () => { readControls(); render(); });
   $('scenario').addEventListener('change', (e) => {
     state.scenario = e.target.value;
     const s = state.ds.scenarios.find((x) => x.name === state.scenario);
     const keep = state.levers;
-    state.levers = s
-      ? { ...leversFromScenario(s), delays: keep.delays, rankOverride: keep.rankOverride, extraExpenses: keep.extraExpenses, disabled: keep.disabled }
-      : { ...emptyLevers(), delays: keep.delays, rankOverride: keep.rankOverride, extraExpenses: keep.extraExpenses, disabled: keep.disabled };
+    state.levers = { ...(s ? leversFromScenario(s) : emptyLevers()), rankOverride: keep.rankOverride, disabled: keep.disabled };
     syncControls(); render();
   });
   $('compare').addEventListener('change', (e) => { state.compare = e.target.value; render(); });
+  $('horizon').addEventListener('change', (e) => { state.horizon = Number(e.target.value); render(); });
   $('btn-reset').addEventListener('click', () => { state.levers = emptyLevers(); state.scenario = ''; $('scenario').value = ''; syncControls(); render(); });
-  $('btn-add-delay').addEventListener('click', () => {
-    const first = allExpenses().find((e) => !(e.name in state.levers.delays));
-    if (!first) return;
-    state.levers.delays[first.name] = 7; renderDelays(); render();
-  });
-  $('delays').addEventListener('input', () => { readDelays(); render(); });
-  $('delays').addEventListener('click', (e) => {
-    const row = e.target.closest('.delay-row');
-    if (e.target.dataset.del && row) { row.remove(); readDelays(); render(); }
-  });
-  $('btn-add-extra').addEventListener('click', () => {
-    const name = $('x-name').value.trim(), amt = Number($('x-amt').value);
-    if (!name || !(amt > 0)) return;
-    const due = $('x-due').value || addDays(state.today, 30);
-    state.levers.extraExpenses.push({
-      rank: $('x-rank').value === '' ? 1e9 : Number($('x-rank').value), name: `${name} (what-if)`, estimatedAmount: amt,
-      frequency: $('x-freq').value, nextDue: due, category: 'What-if', required: false,
-      f10Approved: $('x-approved').checked ? state.today : null, f10Submitted: null, f10PaidBy: '', f10Reimbursed: null,
-      lateType: 'flat', lateAmount: 0, lateGrace: 0, lateRepeats: false,
-    });
-    for (const id of ['x-name', 'x-amt', 'x-rank']) $(id).value = '';
-    renderExtras(); render();
-  });
-  $('extras').addEventListener('click', (e) => {
-    if (e.target.dataset.i !== undefined) { state.levers.extraExpenses.splice(Number(e.target.dataset.i), 1); renderExtras(); renderDelays(); render(); }
-  });
+  document.querySelectorAll('input[name=sort]').forEach((r) =>
+    r.addEventListener('change', () => { state.sort = document.querySelector('input[name=sort]:checked').value; render(); }));
   $('btn-order-reset').addEventListener('click', () => { state.levers.rankOverride = {}; render(); });
   $('btn-copy').addEventListener('click', () => {
-    const rows = displayOrder().map((n, i) => `${n}\t${i + 1}`).join('\n');
+    const rows = priorityOrder().map((n, i) => `${n}\t${i + 1}`).join('\n');
     navigator.clipboard?.writeText(rows).then(() => { $('btn-copy').textContent = 'Copied'; setTimeout(() => ($('btn-copy').textContent = 'Copy ranks'), 1500); });
   });
   $('btn-refresh').addEventListener('click', () => refresh(true));
@@ -224,18 +153,13 @@ const simInput = () => ({
 const levelChanged = (L) => L.participationPct !== null || L.avgPerGiver !== null || L.expenseCutPct || L.districtHelp.length ||
   L.disabled.length || Object.keys(L.delays).length || Object.keys(L.rankOverride).length || L.extraExpenses.length;
 
-let last = null;
-
 function render() {
   const input = simInput();
   const sim = simulate(input, state.levers);
   const base = simulate(input, emptyLevers());
-  last = { sim, base };
   renderKpis(sim);
-  renderCash(sim, base);
-  renderIncome();
-  renderPriority(sim);
-  renderUpcoming(sim);
+  renderMain(sim, base);
+  renderExpenses(sim);
   renderCompare(input);
   $('foot').textContent = `Projection runs 52 weeks from ${longDate(state.asOf)} using the last ${state.baseline.weeksUsed} local weeks of giving. Late fees are estimated from each expense's settings.`;
 }
@@ -262,30 +186,35 @@ function renderKpis(sim) {
       <div class="note">${m.unpaidCount ? `${m.unpaidCount} bills (${money(m.unpaidAmount)}) unpaid by year end` : 'All bills paid within 12 months'}</div></div>`;
 }
 
-function renderCash(sim, base) {
-  const changed = levelChanged(state.levers);
-  const series = [{ key: 'plan', label: changed ? 'Your plan' : 'Projected cash', cls: 'line-plan', weeks: sim.weeks }];
-  if (changed) series.push({ key: 'base', label: 'Baseline (sheet values)', cls: 'line-base', weeks: base.weeks });
-  const marks = sim.metrics.firstLate ? [{ date: sim.metrics.firstLate, label: 'First late bill' }] : [];
-  cashChart($('chart-cash'), { series, marks, asOf: state.asOf });
-  $('cash-note').textContent = `Starting from ${money(state.ds.settings.cashOnHand)} on ${longDate(state.asOf)}. Money arrives on local Sundays; bills leave on their due dates, in rank order, whenever cash covers them.`;
-  $('table-cash').innerHTML = `<div class="scroll"><table class="data"><tr><th>Week of</th><th class="num">Your plan</th>${changed ? '<th class="num">Baseline</th>' : ''}</tr>` +
-    sim.weeks.map((w, i) => `<tr><td>${esc(longDate(w.date))}</td><td class="num">${money(w.cash)}</td>${changed ? `<td class="num">${money(base.weeks[i].cash)}</td>` : ''}</tr>`).join('') + '</table></div>';
-}
+const weekNote = (pct) => (pct === 100 ? '' : pct === 0 ? 'District week: nothing spendable' : `Split week: ${pct}% local`);
 
-function renderIncome() {
-  const hist = [...state.ds.participation].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-13).map((r) => {
-    const pct = r.localPct ?? defaultLocalPct(r.date);
-    return { date: r.date, value: (r.total * pct) / 100, districtWeek: pct === 0, note: pct === 100 ? '' : pct === 0 ? 'District week: nothing spendable' : `Split week: ${pct}% local` };
-  });
+function renderMain(sim, base) {
+  const changed = levelChanged(state.levers);
+  const cashOf = (s) => new Map(s.weeks.filter((w) => dayOfWeek(w.date) === 0).map((w) => [w.date, w.cash]));
+  const cash = [{ key: 'plan', label: changed ? 'Cash on hand (your plan)' : 'Cash on hand (projected)', cls: 'line-plan', byDate: cashOf(sim) }];
+  if (changed) cash.push({ key: 'base', label: 'Cash on hand (sheet values)', cls: 'line-base', byDate: cashOf(base) });
+
+  // Projected slots are the Sundays the simulation steps through; history stops just before them.
+  const projDates = sim.weeks.filter((w) => dayOfWeek(w.date) === 0).map((w) => w.date);
   const gross = weeklyGross(state.baseline, state.levers);
-  const lastHist = hist.length ? hist[hist.length - 1].date : addDays(state.asOf, -1);
-  const proj = [];
-  for (let d = nextSundayOnOrAfter(addDays(lastHist, 1)); proj.length < 26; d = addDays(d, 7)) {
-    const pct = localPctFor(d, state.ds.exceptions);
-    proj.push({ date: d, value: (gross * pct) / 100, districtWeek: pct === 0, note: pct === 100 ? '' : pct === 0 ? 'District week: nothing spendable' : `Split week: ${pct}% local` });
-  }
-  incomeChart($('chart-income'), { hist, proj });
+  const proj = projDates.map((date) => {
+    const pct = localPctFor(date, state.ds.exceptions);
+    return { date, value: (gross * pct) / 100, districtWeek: pct === 0, note: weekNote(pct) };
+  });
+  const firstProj = projDates[0] || nextSundayOnOrAfter(state.asOf);
+  const hist = [...state.ds.participation].sort((a, b) => (a.date < b.date ? -1 : 1))
+    .filter((r) => r.date < firstProj).slice(-13).map((r) => {
+      const pct = r.localPct ?? defaultLocalPct(r.date);
+      return { date: r.date, value: (r.total * pct) / 100, districtWeek: pct === 0, note: weekNote(pct) };
+    });
+
+  const marks = sim.metrics.firstLate ? [{ date: sim.metrics.firstLate, label: 'First late bill' }] : [];
+  combinedChart($('chart-main'), { hist, proj, cash, marks, asOf: state.asOf });
+  $('cash-note').textContent = `Bars are the local share of each Sunday's giving (2nd and 5th Sundays go to district; split weeks count at their Local %). The line is cash on hand, starting from ${money(state.ds.settings.cashOnHand)} on ${longDate(state.asOf)}: money arrives on local Sundays and bills leave on their due dates, in rank order, whenever cash covers them.`;
+  $('table-main').innerHTML = `<div class="scroll"><table class="data"><tr><th>Week of</th><th class="num">Local income</th><th class="num">Cash (${changed ? 'your plan' : 'projected'})</th>${changed ? '<th class="num">Cash (sheet values)</th>' : ''}</tr>` +
+    [...hist.map((h) => ({ ...h, kind: 'actual' })), ...proj.map((p) => ({ ...p, kind: 'projected' }))].map((r) =>
+      `<tr><td>${esc(longDate(r.date))}</td><td class="num">${money(r.value)} <span class="muted">${r.kind === 'actual' ? 'actual' : 'proj.'}</span></td><td class="num">${cash[0].byDate.has(r.date) ? money(cash[0].byDate.get(r.date)) : ''}</td>${changed ? `<td class="num">${cash[1].byDate.has(r.date) ? money(cash[1].byDate.get(r.date)) : ''}</td>` : ''}</tr>`).join('') +
+    '</table></div>';
 }
 
 function f10Badge(e) {
@@ -306,55 +235,71 @@ function payText(it) {
   return `<span class="ontime">✓ ${esc(shortDate(it.paidOn))}</span>`;
 }
 
-function sortedAll() {
+function prioritySorted() {
   const L = state.levers;
   const rank = (e) => L.rankOverride[e.name] ?? e.rank ?? 1e9;
-  return allExpenses().slice().sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return state.ds.expenses.slice().sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
-const displayOrder = () => sortedAll().map((e) => e.name);
+const priorityOrder = () => prioritySorted().map((e) => e.name);
 
-function renderPriority(sim) {
+function renderExpenses(sim) {
   const L = state.levers;
-  const monthlyIncome = sim.metrics.annualIncome / 12;
-  const wf = waterfall(state.ds.expenses, L, monthlyIncome);
-  const byName = new Map(wf.map((r) => [r.exp.name, r]));
-  const maxM = Math.max(...wf.map((r) => r.cumulative), monthlyIncome, 1);
-  const firstItem = (name) => sim.items.filter((i) => i.name === name).sort((a, b) => (a.due < b.due ? -1 : 1))[0];
-  let lineDone = false;
+  const byDue = state.sort === 'due';
+  const through = addMonths(state.today, state.horizon);
+  const funds = fundsThrough(sim, state.ds.settings.cashOnHand, through);
+  const position = new Map(prioritySorted().map((e, i) => [e.name, i + 1]));
+  const rankOf = (e) => L.rankOverride[e.name] ?? e.rank ?? 1e9;
+
+  // One row per bill occurrence due in the window, plus a struck-through row for each switched-off
+  // expense so it can be switched back on.
+  const entries = fundingLine(sim.items, funds, through).map((r) => ({ kind: 'occ', name: r.item.name, rank: r.item.rank, due: r.item.due, r }));
+  for (const e of state.ds.expenses.filter((x) => L.disabled.includes(x.name))) {
+    entries.push({ kind: 'off', name: e.name, rank: rankOf(e), due: e.nextDue || '9999', e });
+  }
+  const cmpPriority = (a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
+  const cmpDue = (a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : cmpPriority(a, b));
+  entries.sort(byDue ? cmpDue : cmpPriority);
+
+  const fundsNote = `Bills due through ${longDate(through)}. Funds available over that time: ${money(funds)} (cash on hand plus local income and district help).`;
+  const meaning = '"Funds" checks whether the total money through that date reaches the bill. "Projected payment" is the week-by-week timing, which can be later because income arrives one Sunday at a time.';
+  $('priority-hint').textContent = byDue
+    ? `Sorted by due date. ${fundsNote} ${meaning}`
+    : `Drag rows to try a different order (ranks in the sheet are not changed; use Copy ranks to paste a new order back). The funding line is where ${money(funds)} runs out. ${fundsNote.replace(/ Funds available.*$/, '')} ${meaning}`;
+
+  const seen = new Set();
   let rows = '';
-  sortedAll().forEach((e, idx) => {
-    const r = byName.get(e.name);
-    const off = L.disabled.includes(e.name);
-    if (r && !r.funded && !lineDone) {
-      lineDone = true;
-      rows += `<tr class="line-row"><td colspan="11"><span>▼ Funding line: average local income covers about ${money(monthlyIncome)} a month. Bills below are not covered.</span></td></tr>`;
+  for (const en of entries) {
+    const first = !seen.has(en.name);
+    seen.add(en.name);
+    const off = en.kind === 'off';
+    const e = off ? en.e : en.r.item.exp;
+    if (!byDue && en.kind === 'occ' && en.r.lineBefore) {
+      rows += `<tr class="line-row"><td colspan="10"><span>▼ Funding line: ${money(funds)} through ${esc(shortDate(through))} is used up here. Bills below are not covered (a cheaper one further down can still fit).</span></td></tr>`;
     }
-    const it = firstItem(e.name);
-    rows += `<tr class="drag ${off ? 'off' : ''}" draggable="true" data-name="${esc(e.name)}">
-      <td class="handle" aria-hidden="true">⠿</td>
-      <td class="num">${idx + 1}</td>
-      <td><input type="checkbox" data-toggle="${esc(e.name)}" ${off ? '' : 'checked'} aria-label="Include ${esc(e.name)}"></td>
-      <td>${esc(e.name)}${e.required ? '' : ' <span class="muted">(optional)</span>'}</td>
-      <td class="num">${money(e.estimatedAmount)}</td>
-      <td>${esc(e.frequency)}</td>
-      <td class="num">${r ? (isRecurring(e) ? money(r.monthly) + '/mo' : 'one-time') : ''}</td>
-      <td>${r ? `<span class="costbar ${r.funded ? '' : 'unfunded'}" style="width:${Math.max(2, (r.monthly / maxM) * 120)}px" title="${r.funded ? 'Covered by average income' : 'Not covered'}"></span>` : ''}</td>
-      <td>${e.nextDue ? esc(shortDate(e.nextDue)) : ''}</td>
+    const it = off ? null : en.r.item;
+    const overdue = en.due < state.today && en.due !== '9999';
+    const coverage = off ? '' : en.r.covered
+      ? '<span class="ontime">✓ Covered</span>'
+      : '<span class="late">▲ Not covered</span>';
+    rows += `<tr class="${byDue ? '' : 'drag'} ${off ? 'off' : ''} ${first ? '' : 'repeat'}" ${byDue ? '' : 'draggable="true"'} data-name="${esc(en.name)}">
+      <td class="handle" aria-hidden="true">${byDue || !first ? '' : '⠿'}</td>
+      <td class="num">${position.get(en.name)}</td>
+      <td>${first ? `<input type="checkbox" data-toggle="${esc(en.name)}" ${off ? '' : 'checked'} aria-label="Include ${esc(en.name)}">` : ''}</td>
+      <td>${esc(en.name)}${e.required ? '' : ' <span class="muted">(optional)</span>'}${isRecurringLabel(e)}</td>
+      <td>${en.due !== '9999' ? esc(shortDate(en.due)) : ''}${overdue ? ' <span class="late">overdue</span>' : ''}</td>
+      <td class="num">${it ? money(it.amount) : money(e.estimatedAmount)}</td>
+      <td class="num">${off ? '' : money(en.r.claimed)}</td>
+      <td>${coverage}</td>
       <td>${f10Badge(e)}</td>
       <td>${off ? '' : payText(it)}</td></tr>`;
-  });
-  $('priority').innerHTML = `<tr><th></th><th class="num">#</th><th>On</th><th>Expense</th><th class="num">Amount</th><th>Frequency</th><th class="num">Monthly</th><th>Cost</th><th>Next due</th><th>F-10</th><th>Projected payment</th></tr>` + rows;
+  }
+  if (!rows) rows = '<tr><td colspan="10" class="muted">No bills due in this window.</td></tr>';
+  $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th>Due</th><th class="num">Amount</th><th class="num">Running total</th><th>Funds</th><th>F-10</th><th>Projected payment</th></tr>` + rows;
   const reordered = Object.keys(L.rankOverride).length > 0;
   $('btn-copy').hidden = $('btn-order-reset').hidden = !reordered;
 }
 
-function renderUpcoming(sim) {
-  const end = addDays(state.today, 90);
-  const items = sim.items.filter((i) => i.due <= end && (i.due >= state.today || !i.paidOn || i.paidOn >= state.today)).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.rank - b.rank));
-  $('upcoming').innerHTML = `<tr><th>Due</th><th>Expense</th><th class="num">Amount</th><th>F-10</th><th>Projected payment</th></tr>` +
-    (items.length ? items.map((i) => `<tr><td>${esc(shortDate(i.due))}${i.due < state.today ? ' <span class="late">overdue</span>' : ''}</td><td>${esc(i.name)}</td><td class="num">${money(i.amount)}</td><td>${f10Badge(i.exp)}</td><td>${payText(i)}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="muted">Nothing due in the next 90 days.</td></tr>');
-}
+const isRecurringLabel = (e) => (e.frequency && e.frequency !== 'one-time' ? ` <span class="muted">· ${esc(e.frequency)}</span>` : '');
 
 function renderCompare(input) {
   const cols = [{ name: 'Sheet values', levers: emptyLevers() }, { name: 'Your levers', levers: state.levers }];
@@ -387,7 +332,7 @@ function wirePriority() {
     const tr = e.target.closest('tr[data-name]');
     if (!tr || !dragName || tr.dataset.name === dragName) { dragName = null; return; }
     e.preventDefault();
-    const order = displayOrder().filter((n) => n !== dragName);
+    const order = priorityOrder().filter((n) => n !== dragName);
     order.splice(order.indexOf(tr.dataset.name), 0, dragName);
     state.levers.rankOverride = Object.fromEntries(order.map((n, i) => [n, i + 1]));
     dragName = null;
@@ -402,15 +347,41 @@ function wirePriority() {
   });
 }
 
-// ---------- startup ----------------------------------------------------------------------------
+// ---------- sign-in, refresh, session expiry ---------------------------------------------------
+
+/**
+ * Google access tokens last about an hour. Each tick tries to renew silently; if Google needs
+ * the person to act (popup blocked, signed out of Google), keep the data on screen and ask for a click.
+ */
+async function tick() {
+  if (state.expired) return;
+  if (!signedIn()) {
+    try { await getToken({ interactive: false }); } catch { return sessionExpired(); }
+  }
+  refresh();
+}
+
+function sessionExpired() {
+  state.expired = true;
+  const at = state.loadedAt ? state.loadedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'earlier';
+  $('status').textContent = `Session expired · showing data from ${at}`;
+  setBanner('Your Google sign-in expired (they last about an hour). Click <strong>Sign in with Google</strong> to keep the data current.');
+  $('btn-signin').hidden = false;
+}
+
+/** Show the signed-in controls, load the data and start the periodic refresh. */
+async function enterApp() {
+  state.expired = false;
+  $('btn-signin').hidden = true; $('btn-signout').hidden = $('btn-refresh').hidden = false;
+  await refresh();
+  clearInterval(state.timer);
+  state.timer = setInterval(tick, CONFIG.REFRESH_SECONDS * 1000);
+}
 
 async function startSignIn() {
   try {
     await getToken({ interactive: true });
-    $('btn-signin').hidden = true; $('btn-signout').hidden = $('btn-refresh').hidden = false;
-    await refresh();
-    clearInterval(state.timer);
-    state.timer = setInterval(() => signedIn() && refresh(), CONFIG.REFRESH_SECONDS * 1000);
+    await enterApp();
   } catch (e) {
     setBanner(esc(e.message || 'Sign-in failed'), true);
   }
@@ -426,11 +397,18 @@ async function main() {
   }
   try {
     await initAuth(CONFIG.GOOGLE_CLIENT_ID);
-    $('status').textContent = 'Sign in with a Google account that has access to the sheet.';
-    $('btn-signin').hidden = false;
   } catch (e) {
     setBanner(esc(e.message), true);
+    return;
   }
+  // A refresh should not ask for a login: reuse the saved token, or try one quiet renewal.
+  if (signedIn()) return enterApp();
+  if (signedInBefore()) {
+    $('status').textContent = 'Signing in…';
+    try { await getToken({ interactive: false }); return enterApp(); } catch { /* needs a click */ }
+  }
+  $('status').textContent = 'Sign in with a Google account that has access to the sheet.';
+  $('btn-signin').hidden = false;
 }
 
 main();

@@ -308,25 +308,31 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   };
 }
 
-// ---- Priority waterfall (monthly equivalents) ---------------------------------
+// ---- Funding line over a horizon ---------------------------------------------------
 
-/** Cumulative monthly cost in rank order against average monthly spendable income. */
-export function waterfall(expenses, levers, monthlyIncome) {
-  const cut = 1 - (levers.expenseCutPct || 0) / 100;
-  const disabled = new Set(levers.disabled || []);
-  const rows = [...expenses, ...(levers.extraExpenses || [])]
-    .filter((e) => !disabled.has(e.name))
-    .map((e) => ({
-      exp: e,
-      rank: levers.rankOverride?.[e.name] ?? (e.rank ?? 1e9),
-      monthly: monthlyEquivalent(e) * (isRecurring(e) ? cut : 1),
-    }))
-    .sort((a, b) => a.rank - b.rank || a.exp.name.localeCompare(b.exp.name));
-  let cum = 0;
-  for (const r of rows) {
-    cum += r.monthly;
-    r.cumulative = cum;
-    r.funded = cum <= monthlyIncome + 0.005;
-  }
-  return rows;
+/** Cash on hand plus all income (local giving and district help) arriving through `through`. */
+export function fundsThrough(sim, cashOnHand, through) {
+  return cashOnHand + sim.weeks.filter((w) => w.date <= through).reduce((s, w) => s + w.income, 0);
+}
+
+/**
+ * Every bill occurrence due on or before `through`, in priority order (rank, then name, then date),
+ * checked against `funds`. A bill is "covered" if the funds not already claimed by higher-priority
+ * bills still cover it in full; one that doesn't fit is skipped and cheaper ones below can still be
+ * covered (same skip-ahead rule as the simulation). Each row gets the running total of covered
+ * bills so far, and the first uncovered row is flagged as where the funding line falls.
+ * items: simulate().items; returns [{item, covered, claimed, lineBefore}]
+ */
+export function fundingLine(items, funds, through) {
+  const rows = items
+    .filter((i) => i.due <= through)
+    .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+  let claimed = 0, lineSeen = false;
+  return rows.map((item) => {
+    const covered = claimed + item.amount <= funds + 0.005;
+    if (covered) claimed += item.amount;
+    const lineBefore = !covered && !lineSeen;
+    if (lineBefore) lineSeen = true;
+    return { item, covered, claimed, lineBefore };
+  });
 }

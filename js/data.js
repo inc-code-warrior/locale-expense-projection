@@ -85,7 +85,8 @@ export function parseSettings(values) {
   for (const r of rowsToObjects(values)) kv[normHeader(r.setting)] = r.value;
   return {
     cashOnHand: toNum(kv.cash_on_hand, 0),
-    asOf: toDate(kv.cash_as_of_date) || null,
+    // normHeader drops hyphens, so "Cash as-of date" arrives as cash_asof_date; accept both spellings.
+    asOf: toDate(kv.cash_asof_date ?? kv.cash_as_of_date) || null,
     baselineWeeks: toNum(kv.baseline_window_weeks, 13),
   };
 }
@@ -213,7 +214,7 @@ export function sampleValues(today) {
     [14, 'Fellowship hall carpet cleaning', 650, 'one-time', d(40), 'Facility', 'optional', '', '', '', '', '', '', '', '', 'No F-10 yet'],
   ];
   const settings = [H.Settings,
-    ['Cash on hand', 6500],
+    ['Cash on hand', 2500],
     ['Cash as-of date', today],
     ['Baseline window weeks', 13],
   ];

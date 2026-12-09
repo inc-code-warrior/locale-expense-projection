@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   defaultLocalPct, localPctFor, computeBaseline, occurrences, f10Status, lateFee,
-  simulate, emptyLevers, waterfall, addDays, addMonths,
+  simulate, emptyLevers, fundingLine, fundsThrough, addDays, addMonths,
 } from '../js/model.js';
 
 // 2026-11-01 is a Sunday: 1st, 8th(2nd), 15th, 22nd, 29th (5th).
@@ -153,13 +153,27 @@ test('break-even participation scales with expenses/income', () => {
   assert.ok(Math.abs(m.breakEvenPct - (50 * m.annualExpenses) / m.annualIncome) < 1e-9);
 });
 
-test('waterfall marks the funding line by cumulative monthly cost', () => {
+test('funding line walks every occurrence in priority order and skips ahead', () => {
   const ex = [
     mk({ name: 'A', rank: 1, frequency: 'monthly', estimatedAmount: 1000 }),
     mk({ name: 'B', rank: 2, frequency: 'monthly', estimatedAmount: 1000 }),
-    mk({ name: 'C', rank: 3, frequency: 'monthly', estimatedAmount: 1000 }),
+    mk({ name: 'C', rank: 3, frequency: 'one-time', estimatedAmount: 400 }),
   ];
-  const w = waterfall(ex, emptyLevers(), 2500);
-  assert.deepEqual(w.map((r) => r.funded), [true, true, false]);
+  const sim = simulate(base(ex, 0), emptyLevers(), 16);
+  const rows = fundingLine(sim.items, 3500, '2027-02-28');
+  // A x3 (Dec 2, Jan 2, Feb 2), B x3, C x1 = 7 occurrences
+  assert.deepEqual(rows.map((r) => `${r.item.name}${r.item.due.slice(5, 7)}`), ['A12', 'A01', 'A02', 'B12', 'B01', 'B02', 'C12']);
+  assert.deepEqual(rows.map((r) => r.covered), [true, true, true, false, false, false, true]); // C fits after the line
+  assert.deepEqual(rows.map((r) => r.lineBefore), [false, false, false, true, false, false, false]);
+  assert.equal(rows.at(-1).claimed, 3400);
+  assert.equal(fundingLine(sim.items, 3500, '2026-12-31').length, 3); // only Dec occurrences
+});
+
+test('fundsThrough adds cash and income that arrives by the date', () => {
+  const sim = simulate(base([], 500), emptyLevers(), 4);
+  // 11-29 is a district Sunday (0), 12-06 is local (1000), 12-13 is district (0)
+  assert.equal(fundsThrough(sim, 500, '2026-12-06'), 1500);
+  assert.equal(fundsThrough(sim, 500, '2026-12-13'), 1500);
+  assert.equal(fundsThrough(sim, 500, '2026-12-20'), 2500);
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
 });

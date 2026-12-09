@@ -37,13 +37,11 @@
       </label>
 
       <div class="lever">
-        <h3>Giving</h3>
-        <label class="field">Participation <output id="o-part"></output>
+        <h3>Increase participation</h3>
+        <label class="field">Share of members who give <output id="o-part"></output>
           <input type="range" id="in-part" min="0" max="100" step="0.5">
         </label>
-        <label class="field">Average per giver per week <output id="o-avg"></output>
-          <input type="range" id="in-avg" min="0" step="1">
-        </label>
+        <p class="hint" id="avg-note"></p>
       </div>
 
       <div class="lever">
@@ -53,77 +51,38 @@
         </label>
         <p class="hint">Or switch individual expenses off in the priority list.</p>
       </div>
-
-      <div class="lever">
-        <h3>Help from district</h3>
-        <div class="row">
-          <label class="field grow">Amount <input type="number" id="in-help-amt" min="0" step="50" placeholder="0"></label>
-          <label class="field">Type
-            <select id="in-help-type"><option value="one-time">One-time</option><option value="monthly">Monthly</option></select>
-          </label>
-        </div>
-        <div class="row">
-          <label class="field grow">Starts <input type="date" id="in-help-start"></label>
-          <label class="field grow" id="help-end-wrap">Ends (optional) <input type="date" id="in-help-end"></label>
-        </div>
-      </div>
-
-      <div class="lever">
-        <h3>Payment timing</h3>
-        <div id="delays"></div>
-        <button id="btn-add-delay" class="btn small">Delay a bill…</button>
-      </div>
-
-      <div class="lever">
-        <h3>What if: a new expense</h3>
-        <div class="row">
-          <label class="field grow">Name <input type="text" id="x-name" placeholder="e.g. Roof repair"></label>
-          <label class="field">Amount <input type="number" id="x-amt" min="0" step="50" style="width:6rem"></label>
-        </div>
-        <div class="row">
-          <label class="field grow">Frequency <select id="x-freq"></select></label>
-          <label class="field grow">Due <input type="date" id="x-due"></label>
-        </div>
-        <div class="row">
-          <label class="field grow">Priority rank <input type="number" id="x-rank" min="0" step="0.5" placeholder="Blank = lowest"></label>
-        </div>
-        <label class="check"><input type="checkbox" id="x-approved"> F-10 already approved</label>
-        <button id="btn-add-extra" class="btn small">Add to projection</button>
-        <ul id="extras" class="chips"></ul>
-      </div>
     </aside>
 
-    <div class="stack">
-      <section class="panel">
-        <h2>Cash on hand</h2>
-        <p class="hint" id="cash-note"></p>
-        <div class="chart" id="chart-cash"></div>
-        <details class="tableview"><summary>Show as table</summary><div id="table-cash"></div></details>
-      </section>
-
-      <section class="panel">
-        <h2>Weekly local income</h2>
-        <p class="hint">Only the local share of each Sunday counts. 2nd and 5th Sundays go to district; split weeks count at their Local %.</p>
-        <div class="chart" id="chart-income"></div>
-      </section>
-    </div>
+    <section class="panel">
+      <h2>Cash on hand and weekly local income</h2>
+      <p class="hint" id="cash-note"></p>
+      <div class="chart" id="chart-main"></div>
+      <details class="tableview"><summary>Show as table</summary><div id="table-main"></div></details>
+    </section>
   </div>
 
   <section class="panel">
     <div class="panel-head">
-      <h2>Priority list and funding line</h2>
+      <h2>Expenses</h2>
       <div class="btns">
+        <label class="field inline">Show bills due in the
+          <select id="horizon" aria-label="How far ahead to show bills">
+            <option value="1">next month</option>
+            <option value="3" selected>next 3 months</option>
+            <option value="6">next 6 months</option>
+            <option value="12">next 12 months</option>
+          </select>
+        </label>
+        <div class="seg" role="radiogroup" aria-label="Sort expenses">
+          <label><input type="radio" name="sort" value="priority" checked> By priority</label>
+          <label><input type="radio" name="sort" value="due"> By due date</label>
+        </div>
         <button id="btn-copy" class="btn small" hidden>Copy ranks</button>
         <button id="btn-order-reset" class="btn small" hidden>Undo reorder</button>
       </div>
     </div>
-    <p class="hint">Drag rows to try a different order. Ranks in the sheet are not changed; use Copy ranks to paste a new order back. Bars show monthly cost against average monthly local income.</p>
-    <div class="scroll"><table id="priority" class="data"></table></div>
-  </section>
-
-  <section class="panel">
-    <h2>Coming due (next 90 days)</h2>
-    <div class="scroll"><table id="upcoming" class="data"></table></div>
+    <p class="hint" id="priority-hint"></p>
+    <div class="scroll tall"><table id="priority" class="data"></table></div>
   </section>
 
   <section class="panel">
