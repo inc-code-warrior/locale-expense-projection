@@ -40,17 +40,6 @@ test('Paid from CFO keeps an expense out of the projection list but still parses
   assert.equal('category' in ds.expenses[0], false);
 });
 
-test('F-10 paid by also works: CFO is tracked only, Locale or blank is the locale fund, a person is owed back', () => {
-  const head = ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'F-10 paid by'];
-  const ds = buildDataset({
-    Expenses: [head, [1, 'Rent', 1000, 'monthly', 46388, 'Locale'], [2, 'Retreat', 900, 'one-time', 46400, 'CFO'], [3, 'Sound', 300, 'one-time', 46388, 'Maynard'], [4, 'Copier', 100, 'monthly', 46390, '']],
-    Participation: [], Settings: [], Exceptions: [], DistrictHelp: [], Scenarios: [],
-  });
-  assert.deepEqual(ds.expenses.map((e) => e.name), ['Rent', 'Sound', 'Copier']);
-  assert.deepEqual(ds.cfoExpenses.map((e) => e.name), ['Retreat']);
-  assert.deepEqual(ds.expenses.map((e) => e.f10PaidBy), ['', 'Maynard', '']);
-});
-
 test('settings parse locale balance, as-of date and baseline window (new and old names)', () => {
   const next = parseSettings([['Setting', 'Value'], ['Locale balance', '$6,500'], ['Balance as-of date', '2026-11-30'], ['Baseline window weeks', 13]]);
   assert.deepEqual(next, { localeBalance: 6500, asOf: '2026-11-30', baselineWeeks: 13 });
