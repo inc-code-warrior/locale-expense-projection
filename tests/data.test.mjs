@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toDate, toNum, parseExpenses, sampleDataset, normHeader } from '../js/data.js';
+import { toDate, toNum, parseExpenses, parseSettings, sampleDataset, normHeader } from '../js/data.js';
 import { computeBaseline, simulate, emptyLevers } from '../js/model.js';
 
 test('cell coercion handles Google serials, m/d/yyyy, ISO and $ strings', () => {
@@ -24,6 +24,12 @@ test('expenses parse by header name, in any column order', () => {
     [rows[0].name, rows[0].rank, rows[0].estimatedAmount, rows[0].frequency, rows[0].nextDue, rows[0].f10PaidBy, rows[0].lateRepeats],
     ['Rent', 1, 2000, 'monthly', '2026-12-01', 'Pat', true],
   );
+});
+
+test('settings parse cash, as-of date, window and optional average per giver', () => {
+  const s = parseSettings([['Setting', 'Value'], ['Cash on hand', '$6,500'], ['Cash as-of date', '2026-11-30'], ['Baseline window weeks', 13], ['Average per giver', 29]]);
+  assert.deepEqual(s, { cashOnHand: 6500, asOf: '2026-11-30', baselineWeeks: 13, averagePerGiver: 29 });
+  assert.equal(parseSettings([['Setting', 'Value'], ['Cash on hand', 1]]).averagePerGiver, null);
 });
 
 test('sample dataset builds a valid, deficit-showing projection', () => {

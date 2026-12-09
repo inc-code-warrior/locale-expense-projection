@@ -22,8 +22,21 @@ f.addEventListener('load', async () => {
 
     check('app visible', !$('app').hidden);
     check('4 KPI tiles', d.querySelectorAll('#kpis .kpi').length === 4);
-    check('cash chart drawn', !!d.querySelector('#chart-cash svg polyline'));
-    check('income chart bars', d.querySelectorAll('#chart-income .bar').length > 10);
+
+    // one combined chart: bars + cash line in a single svg, one axis
+    check('exactly one chart svg', d.querySelectorAll('svg').length === 1);
+    check('combined chart has income bars', d.querySelectorAll('#chart-main .bar').length > 30);
+    check('combined chart has cash line', !!d.querySelector('#chart-main polyline.line-plan'));
+    check('actual and projected bars both present', !!d.querySelector('#chart-main .bar.actual') && !!d.querySelector('#chart-main .bar.projected'));
+    check('no leftover second chart or Coming due section', !d.getElementById('chart-income') && !d.getElementById('upcoming'));
+
+    // levers panel is simplified
+    const leversText = d.querySelector('.levers').textContent;
+    check('only participation and expense levers remain',
+      !!$('in-part') && !!$('in-cut') && !$('in-avg') && !$('in-help-amt') && !$('btn-add-delay') && !$('btn-add-extra'));
+    check('lever headings', leversText.includes('Increase participation') && leversText.includes('Reduce recurring') && !leversText.includes('Payment timing') && !leversText.includes('district'));
+    check('average per giver note points at Settings', $('avg-note').textContent.includes('Settings'));
+
     check('priority rows', d.querySelectorAll('#priority tr[data-name]').length >= 10);
     check('funding line shown', !!d.querySelector('#priority tr.line-row'));
     check('owed badge for reimbursement', d.querySelector('#priority').innerHTML.includes('owed to Member A'));
@@ -33,7 +46,7 @@ f.addEventListener('load', async () => {
     $('in-part').value = 70; fire($('in-part'));
     const after = kpi();
     check('participation lever changes shortfall -> surplus', before !== after && d.querySelector('#kpis .kpi .label').textContent.includes('surplus'), `${before} -> ${after}`);
-    check('baseline ghost line appears when levers change', !!d.querySelector('#chart-cash .line-base'));
+    check('baseline ghost line appears when levers change', !!d.querySelector('#chart-main .line-base'));
     $('btn-reset').click();
     check('reset restores', kpi() === before);
 
@@ -47,28 +60,12 @@ f.addEventListener('load', async () => {
     check('compare table has 3 columns', d.querySelectorAll('#compare-table tr:first-child th').length === 4);
     $('btn-reset').click();
 
-    $('in-help-amt').value = 1000; fire($('in-help-amt'));
-    check('district help auto-fills a start date', $('in-help-start').value !== '');
-    $('btn-reset').click();
-
-    $('btn-add-delay').click();
-    check('delay row added', d.querySelectorAll('#delays .delay-row').length === 1);
-    d.querySelector('#delays .delay-row input').value = 20; fire(d.querySelector('#delays .delay-row input'));
-    d.querySelector('#delays [data-del]').click();
-    check('delay row removed', d.querySelectorAll('#delays .delay-row').length === 0);
-
-    $('x-name').value = 'Roof repair'; $('x-amt').value = 9000; $('x-rank').value = 0.5; $('x-approved').checked = true;
-    $('btn-add-extra').click();
-    const first = d.querySelector('#priority tr[data-name]').dataset.name;
-    check('what-if expense inserted at rank 0.5', first.startsWith('Roof repair'), first);
-    d.querySelector('#extras button').click();
-    check('what-if expense removed', !d.querySelector('#priority').innerHTML.includes('Roof repair'));
-
     // toggle an expense off
     const cb = d.querySelector('#priority input[data-toggle="Facility lease"]');
     cb.checked = false; fire(cb, 'change');
     check('toggle off strikes row', !!d.querySelector('#priority tr.off'));
     $('btn-reset').click();
+    d.querySelector('#priority input[data-toggle="Facility lease"]').checked = true;
 
     // drag reorder: move the last row onto the first
     const rows = () => [...d.querySelectorAll('#priority tr[data-name]')];
@@ -80,11 +77,25 @@ f.addEventListener('load', async () => {
     tgt.dispatchEvent(new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
     check('drag-reorder moves row to top', rows()[0].dataset.name === lastName, rows()[0].dataset.name);
     check('copy/undo buttons shown after reorder', !$('btn-copy').hidden && !$('btn-order-reset').hidden);
+
+    // sort by due date (replaces the old Coming due section)
+    const dueRadio = d.querySelector('input[name=sort][value=due]');
+    dueRadio.checked = true; fire(dueRadio, 'change');
+    const dues = rows().map((r) => r.children[8].textContent.trim()).filter(Boolean);
+    check('due-date sort: no funding line, rows not draggable', !d.querySelector('#priority tr.line-row') && !d.querySelector('#priority tr[draggable=true]'));
+    check('due-date sort keeps ranks visible', rows().every((r) => /^\d+$/.test(r.children[1].textContent.trim())));
+    // "Dec 10" style labels must ascend, with at most one wrap from December into January
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const keyed = dues.map((s) => months.indexOf(s.slice(0, 3)) * 100 + Number(s.match(/\d+/)[0]));
+    const wraps = keyed.filter((k, i) => i && k < keyed[i - 1]).length;
+    check('due-date sort orders by next due', keyed.length > 5 && wraps <= 1, dues.join(' | '));
+    const prioRadio = d.querySelector('input[name=sort][value=priority]');
+    prioRadio.checked = true; fire(prioRadio, 'change');
     $('btn-order-reset').click();
     check('undo reorder restores', rows()[0].dataset.name === 'Facility lease');
 
     d.querySelector('.tableview summary').click();
-    check('table view present', d.querySelectorAll('#table-cash tr').length > 40);
+    check('table view has income and cash columns', d.querySelectorAll('#table-main tr').length > 60 && d.querySelector('#table-main th.num'));
     check('no uncaught errors', errs.length === 0, errs.join(';'));
   } catch (e) {
     check('smoke harness', false, e.stack || e.message);

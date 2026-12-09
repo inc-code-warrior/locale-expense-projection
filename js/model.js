@@ -48,9 +48,10 @@ export function localPctFor(dateStr, exceptions = []) {
 /**
  * Baseline = last N weeks that had any local share, each weighted by its Local %,
  * so a 50/50 week counts as half a week. members = most recent count.
+ * avgOverride (from the Settings tab) replaces the computed average per giver when set.
  * Returns {members, participationPct (0-100), avgPerGiver, weeklyGross, weeksUsed}.
  */
-export function computeBaseline(rows, windowWeeks = 13) {
+export function computeBaseline(rows, windowWeeks = 13, avgOverride = null) {
   const sorted = [...rows].sort((a, b) => (a.date < b.date ? -1 : 1));
   const withLocal = sorted
     .map((r) => ({ ...r, localPct: r.localPct ?? defaultLocalPct(r.date) }))
@@ -69,7 +70,8 @@ export function computeBaseline(rows, windowWeeks = 13) {
     return { members, participationPct: 0, avgPerGiver: 0, weeklyGross: 0, weeksUsed: 0 };
   }
   const participationPct = (wGivers / wMembers) * 100;
-  const avgPerGiver = wTotal / wGivers;
+  // A value in Settings ("Average per giver") wins over the one computed from history.
+  const avgPerGiver = avgOverride > 0 ? avgOverride : wTotal / wGivers;
   return {
     members,
     participationPct,

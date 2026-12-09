@@ -53,7 +53,7 @@ Push the repo to GitHub, then **Settings > Pages > Deploy from a branch > main /
 
 **Participation** (one row per Sunday): Sunday date, Total given, Givers, Total members, Local %. Leave Local % blank to use the default (2nd and 5th Sundays = 0, others 100); enter e.g. `50` for a split week. Participation % and average per giver are computed by the app.
 
-**Settings** (Setting / Value): `Cash on hand`, `Cash as-of date`, `Baseline window weeks` (13). Update cash on hand and its date regularly; the projection restarts from it.
+**Settings** (Setting / Value): `Cash on hand`, `Cash as-of date`, `Baseline window weeks` (13), and `Average per giver` (average gift per giver per week; optional, leave the row out or blank to compute it from the Participation tab). Update cash on hand and its date regularly; the projection restarts from it.
 
 **Exceptions**: Date, Local % for *future* known split weeks.
 
@@ -64,8 +64,13 @@ Push the repo to GitHub, then **Settings > Pages > Deploy from a branch > main /
 ## How the projection works
 - **Baseline**: last 13 weeks with any local share, each weighted by its Local %. Participation % = givers / members; average per giver = total given / givers. Weekly local income = members x participation x average x Local %.
 - **Simulation** (day by day, 52 weeks): income arrives on Sundays; each day, due bills that are F-10-cleared are tried in rank order and paid whenever cash covers them in full. A bill that does not fit is skipped and lower-ranked bills still pay (skip-ahead). Late fees are added at payment time.
-- **Levers** (not saved): giving, cut recurring expenses, district help (one-time or monthly), payment timing (hold a bill N days), plus a what-if new expense and drag-to-reorder. Use **Copy ranks** to paste a new order back into the sheet.
+- **Levers** (not saved): increase participation, and cut recurring expenses by a percentage. You can also switch individual expenses off and drag them into a different order. Use **Copy ranks** to paste a new order back into the sheet. Average per giver is a value in Settings, and committed district help comes from the DistrictHelp tab. Levers taken off the screen (district help, payment timing, what-if expense) are listed in `PARKING_LOT.md` and are still supported by the model.
+- **One list, two views**: the Expenses table sorts by priority (with the funding line and drag-to-reorder) or by next due date.
+- **Staying signed in**: Google sign-in lasts about an hour. The app tries to renew it quietly while open; if Google needs a click, the data stays on screen with a "session expired" notice and a Sign in button.
 - Projections are computed in the browser and never stored.
+
+## Parking lot
+Planned but not built: saving a reordered priority list and edited amounts or F-10 statuses back to the sheet. See `PARKING_LOT.md`.
 
 ## Adding a Payments tab later
 Data loading goes through `js/data.js` (`TABS`, one parser per tab). A Payments tab (date paid, expense, amount, late fee, due date covered) can be added as another parser and fed into `simulate` to enable cash history and paid/unpaid status.

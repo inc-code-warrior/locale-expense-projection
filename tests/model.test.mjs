@@ -163,3 +163,16 @@ test('waterfall marks the funding line by cumulative monthly cost', () => {
   assert.deepEqual(w.map((r) => r.funded), [true, true, false]);
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
 });
+
+test('Settings "Average per giver" overrides the computed average', () => {
+  const rows = [
+    { date: '2026-11-01', total: 1000, givers: 50, members: 100, localPct: 100 },
+    { date: '2026-11-15', total: 1000, givers: 50, members: 100, localPct: 100 },
+  ];
+  assert.equal(computeBaseline(rows, 13).avgPerGiver, 20);
+  const b = computeBaseline(rows, 13, 25);
+  assert.equal(b.avgPerGiver, 25);
+  assert.equal(b.weeklyGross, 100 * 0.5 * 25);
+  assert.equal(computeBaseline(rows, 13, null).avgPerGiver, 20);
+  assert.equal(computeBaseline(rows, 13, 0).avgPerGiver, 20);
+});
