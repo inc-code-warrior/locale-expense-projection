@@ -55,7 +55,7 @@ export function parseExpenses(values) {
       frequency: normFreq(r.frequency),
       nextDue: toDate(r.next_due_date),
       paidFrom: str(r.paid_from).toLowerCase() === 'cfo' ? 'cfo' : 'locale', // CFO-fund F-10s are tracked only
-      required: /^req/i.test(str(r.required_or_optional)) || /^y/i.test(str(r.required_or_optional)),
+      required: !/^o/i.test(str(r.required_or_optional)), // only an explicit "optional" is optional (flexible timing)
       f10Submitted: toDate(r.f10_submitted),
       f10Approved: toDate(r.f10_approved_date),
       f10PaidBy: str(r.f10_paid_by),

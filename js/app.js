@@ -3,7 +3,7 @@ import { initAuth, getToken, signOut, signedIn, signedInBefore } from './auth.js
 import { fetchSheetValues, buildDataset } from './data.js';
 import {
   computeBaseline, simulate, monthlySummary, emptyLevers, fundingLine, fundsThrough, f10Status,
-  addMonths, diffDays,
+  addMonths, diffDays, LATE_NOTICE_DAYS,
 } from './model.js';
 import { monthlyChart, monthName, money, shortDate, longDate, esc } from './charts.js';
 
@@ -44,6 +44,8 @@ function applyData(ds) {
   state.asOf = ds.settings.asOf || state.today;
   state.loadedAt = new Date();
   const notes = [];
+  const undated = ds.expenses.filter((e) => e.required && !e.nextDue).map((e) => e.name);
+  if (undated.length) notes.push(`Left out of the projection because they have no <strong>Next due date</strong>: ${undated.map(esc).join(', ')}. (Optional expenses can leave it blank.)`);
   if (!state.baseline.weeksUsed) notes.push('No local giving history found in the Participation tab, so income is projected as $0.');
   if (diffDays(state.today, state.asOf) > 14) notes.push(`Locale balance is as of <strong>${esc(longDate(state.asOf))}</strong>. Update it in Settings for an accurate projection.`);
   setBanner(notes.join('<br>'));
@@ -167,10 +169,11 @@ function renderKpis(sim) {
   const income = m.annualIncome / 12, help = m.annualDistrictHelp / 12, giving = income - help, bills = m.annualExpenses / 12;
   const gap = m.monthlyGap, short = gap < 0;
   const p = state.levers.participationPct ?? b.participationPct;
-  const lateItem = sim.items.filter((i) => i.due === m.firstLate && (i.paidOn ? i.paidOn > i.due : true))[0];
+  const lateItem = sim.items.find((i) => i.due === m.firstLate && !i.flexible && (!i.paidOn || i.daysLate >= LATE_NOTICE_DAYS || i.fee > 0));
+  const minor = m.minorLate ? ` · ${m.minorLate} more paid a few days late` : '';
   const late = m.firstLate
-    ? `<div class="kpi bad"><div class="label">First late bill (due date)</div><div class="value">▲ ${esc(shortDate(m.firstLate))}</div><div class="note">${esc(lateItem?.name || '')} · ${m.lateCount} ${m.lateCount === 1 ? 'bill' : 'bills'} late or unpaid in 12 months</div></div>`
-    : `<div class="kpi ok"><div class="label">First late bill</div><div class="value">✓ None</div><div class="note">Every bill is paid on time for 12 months</div></div>`;
+    ? `<div class="kpi bad"><div class="label">First late bill (due date)</div><div class="value">▲ ${esc(shortDate(m.firstLate))}</div><div class="note">${esc(lateItem?.name || '')} · ${m.lateCount} ${m.lateCount === 1 ? 'bill' : 'bills'} ${LATE_NOTICE_DAYS}+ days late, with a fee, or unpaid in 12 months${minor}</div></div>`
+    : `<div class="kpi ok"><div class="label">First late bill</div><div class="value">✓ None</div><div class="note">${m.minorLate ? `${m.minorLate} paid a few days late (under ${LATE_NOTICE_DAYS} days, no fee)` : 'Every bill is paid on time for 12 months'}</div></div>`;
   $('kpis').innerHTML = `
     <div class="kpi"><div class="label">Income per month</div>
       <div class="value">${money(income)}</div>
@@ -239,9 +242,7 @@ const priorityOrder = () => prioritySorted().map((e) => e.name);
 
 function renderCfo() {
   const list = (state.ds.cfoExpenses || []).slice().sort((a, b) => (a.nextDue || '9999') < (b.nextDue || '9999') ? -1 : 1);
-  $('cfo-panel').hidden = !list.length;
-  if (!list.length) return;
-  $('cfo-table').innerHTML = '<tr><th>Expense</th><th class="num">Amount</th><th>Due</th><th>F-10</th></tr>' +
+  $('cfo-table').innerHTML = '<tr><th>Expense</th><th class="num">Amount</th><th>Due</th><th>F-10</th></tr>' + (list.length ? '' : '<tr><td colspan="4" class="muted">No expenses are marked Paid from = CFO.</td></tr>') +
     list.map((e) => `<tr><td>${esc(e.name)}${isRecurringLabel(e)}</td><td class="num">${money(e.estimatedAmount, 2)}</td><td>${e.nextDue ? esc(shortDate(e.nextDue)) : '–'}</td><td>${f10Badge(e)}</td></tr>`).join('');
 }
 
@@ -260,16 +261,17 @@ function renderExpenses(sim) {
     entries.push({ kind: 'off', name: e.name, rank: rankOf(e), due: e.nextDue || '9999', e });
   }
   const cmpPriority = (a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
-  const cmpDue = (a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : cmpPriority(a, b));
+  const dueKey = (x) => (x.kind === 'occ' ? x.r.item : x.e).required === false ? '9998' : x.due; // optional bills have no real due date
+  const cmpDue = (a, b) => (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : cmpPriority(a, b));
   entries.sort(byDue ? cmpDue : cmpPriority);
 
   const fundsNote = `Bills due through ${longDate(through)}. Funds available over that time: ${money(funds)} (locale balance plus local giving and district help).`;
   const allCovered = entries.every((x) => x.kind !== 'occ' || x.r.covered);
   const billsTotal = entries.reduce((sum, x) => sum + (x.kind === 'occ' ? x.r.item.amount : 0), 0);
   const billCount = entries.filter((x) => x.kind === 'occ').length;
-  const meaning = '"Funds" checks whether the total money through that date reaches the bill. "Projected payment" is the week-by-week timing, which can be later because income arrives one Sunday at a time.';
+  const meaning = '"Funds" checks whether the total money through that date reaches the bill, and flags it when the week-by-week timing means it is paid after its due date (income arrives one Sunday at a time). Optional bills have no due date: they are paid as funds allow, after required bills due in the next 30 days.';
   $('priority-hint').textContent = byDue
-    ? `Sorted by due date. ${fundsNote} ${meaning}`
+    ? `Sorted by due date (optional bills, which have no due date, are last). ${fundsNote} ${meaning}`
     : `Drag rows to try a different order (ranks in the sheet are not changed; use Copy ranks to paste a new order back). ${allCovered ? 'Every bill in this window is covered, so the funding line sits at the bottom.' : `The funding line is where ${money(funds)} runs out.`} ${fundsNote.replace(/ Funds available.*$/, '')} ${meaning}`;
 
   const seen = new Set();
@@ -284,15 +286,18 @@ function renderExpenses(sim) {
     }
     const it = off ? null : en.r.item;
     const overdue = en.due < state.today && en.due !== '9999';
-    const coverage = off ? '' : en.r.covered
-      ? '<span class="ontime">✓ Covered</span>'
-      : '<span class="late">▲ Not covered</span>';
+    // Covered = the money exists over the window. Timing = whether it is there on the due date.
+    const coverage = off ? ''
+      : !en.r.covered ? '<span class="late">▲ Not covered</span>'
+      : !it.paidOn ? '<span class="late">◷ Covered, but not paid in 12 months</span>'
+      : it.daysLate > 0 ? `<span class="late">◷ Covered, paid ${it.daysLate}d late (${esc(shortDate(it.paidOn))})</span>`
+      : '<span class="ontime">✓ Covered</span>';
     rows += `<tr class="${byDue ? '' : 'drag'} ${off ? 'off' : ''} ${first ? '' : 'repeat'}" ${byDue ? '' : 'draggable="true"'} data-name="${esc(en.name)}">
       <td class="handle" aria-hidden="true">${byDue || !first ? '' : '⠿'}</td>
       <td class="num">${position.get(en.name)}</td>
       <td>${first ? `<input type="checkbox" data-toggle="${esc(en.name)}" ${off ? '' : 'checked'} aria-label="Include ${esc(en.name)}">` : ''}</td>
       <td>${esc(en.name)}${e.required ? '' : ' <span class="muted">(optional)</span>'}${isRecurringLabel(e)}</td>
-      <td>${en.due !== '9999' ? esc(shortDate(en.due)) : ''}${overdue ? ' <span class="late">overdue</span>' : ''}</td>
+      <td>${e.required === false ? '<span class="muted">As funds allow</span>' : `${en.due !== '9999' ? esc(shortDate(en.due)) : ''}${overdue ? ' <span class="late">overdue</span>' : ''}`}</td>
       <td class="num">${it ? money(it.amount) : money(e.estimatedAmount)}</td>
       <td class="num">${off ? '' : money(en.r.claimed)}</td>
       <td>${coverage}</td>

@@ -102,7 +102,7 @@ f.addEventListener('load', async () => {
     for (const r of d.querySelectorAll('#priority tr')) {
       if (r.classList.contains('line-row')) { seenLine = true; continue; }
       if (!r.dataset.name) continue;
-      if (!seenLine) aboveOk = aboveOk && r.textContent.includes('✓ Covered');
+      if (!seenLine) aboveOk = aboveOk && /Covered/.test(r.textContent) && !r.textContent.includes('Not covered');
       else if (firstBelow === null) firstBelow = r.textContent.includes('▲ Not covered');
     }
     check('rows above the line are covered and the first row below is not', seenLine && aboveOk && firstBelow === true, `above=${aboveOk} firstBelowNotCovered=${firstBelow}`);
@@ -152,7 +152,11 @@ f.addEventListener('load', async () => {
     // sort by due date
     const dueRadio = d.querySelector('input[name=sort][value=due]');
     dueRadio.checked = true; fire(dueRadio, 'change');
-    const dues = rows().map((r) => r.children[4].textContent.replace('overdue', '').trim()).filter(Boolean);
+    const dueCells = rows().map((r) => r.children[4].textContent.replace('overdue', '').trim()).filter(Boolean);
+    const firstFlex = dueCells.findIndex((t) => t.includes('As funds allow'));
+    const flexAtEnd = firstFlex > 0 && dueCells.slice(firstFlex).every((t) => t.includes('As funds allow')) && dueCells.length - firstFlex >= 6;
+    check('optional bills show "As funds allow" and sort last by due date', flexAtEnd, dueCells.slice(-3).join(' | '));
+    const dues = dueCells.filter((t) => !t.includes('As funds allow'));
     check('due-date sort: no funding line, rows not draggable', !d.querySelector('#priority tr.line-row') && !d.querySelector('#priority tr[draggable=true]'));
     check('due-date sort keeps ranks visible', rows().every((r) => /^\d+$/.test(r.children[1].textContent.trim())));
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

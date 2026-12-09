@@ -232,3 +232,43 @@ test('monthlySummary drops a trailing partial month', () => {
   const ms = monthlySummary(sim);
   assert.deepEqual(ms.map((m) => m.month), ['2026-11', '2026-12', '2027-01']);
 });
+
+test('optional expense with a blank due date still appears, is never late, and recurs', () => {
+  const opt = mk({ required: false, frequency: 'monthly', estimatedAmount: 100, nextDue: null, name: 'Copier' });
+  const r = simulate(base([opt], 1000), emptyLevers(), 14);
+  const items = r.items.filter((i) => i.name === 'Copier');
+  assert.ok(items.length >= 3, `occurrences ${items.length}`);
+  assert.ok(items.every((i) => i.flexible && i.paidOn && i.daysLate === 0 && i.fee === 0));
+  assert.equal(r.metrics.lateCount, 0);
+});
+
+test('optional bills are paid as funds allow: never at the cost of a required bill being late', () => {
+  const required = mk({ rank: 2, name: 'Rent', estimatedAmount: 400, nextDue: '2026-12-03' });
+  const optional = mk({ rank: 1, name: 'Copier', required: false, estimatedAmount: 300, nextDue: null });
+  const r = simulate(base([required, optional], 500), emptyLevers(), 3);
+  const by = Object.fromEntries(r.items.map((i) => [i.name, i]));
+  // $500 would cover the $300 copier now, but then rent ($400, due Dec 3, before any income) would be late
+  assert.equal(by.Rent.paidOn, '2026-12-03');
+  assert.equal(by.Rent.daysLate, 0);
+  assert.equal(by.Copier.paidOn, '2026-12-06'); // after Sunday's income
+});
+
+test('optional bills are paid right away when required bills are safe', () => {
+  const required = mk({ rank: 2, name: 'Rent', estimatedAmount: 400, nextDue: '2026-12-10' });
+  const optional = mk({ rank: 1, name: 'Copier', required: false, estimatedAmount: 300, nextDue: null });
+  const r = simulate(base([required, optional], 500), emptyLevers(), 3);
+  const by = Object.fromEntries(r.items.map((i) => [i.name, i]));
+  assert.equal(by.Copier.paidOn, '2026-11-29'); // Dec 6 income arrives before rent is due
+  assert.equal(by.Rent.daysLate, 0);
+});
+
+test('a bill paid a few days late with no fee is not a late warning; 7+ days or a fee is', () => {
+  const few = simulate(base([mk({ estimatedAmount: 300, nextDue: '2026-12-02' })], 0), emptyLevers(), 3); // paid Dec 6, 4 days late
+  assert.equal(few.items[0].daysLate, 4);
+  assert.equal(few.metrics.firstLate, null);
+  assert.equal(few.metrics.minorLate, 1);
+  const week = simulate(base([mk({ estimatedAmount: 300, nextDue: '2026-11-29' })], 0), emptyLevers(), 3); // paid Dec 6, 7 days late
+  assert.equal(week.metrics.firstLate, '2026-11-29');
+  const fee = simulate(base([mk({ estimatedAmount: 300, nextDue: '2026-12-02', lateType: 'flat', lateAmount: 25, lateGrace: 0 })], 0), emptyLevers(), 3);
+  assert.equal(fee.metrics.firstLate, '2026-12-02');
+});

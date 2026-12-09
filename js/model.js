@@ -204,6 +204,11 @@ function helpEvents(list, startDay, endDay) {
   return ev;
 }
 
+/** A bill paid this many days after its due date (or with a fee, or never) counts as late in the chart and tiles. */
+export const LATE_NOTICE_DAYS = 7;
+/** An optional bill is paid only if every required bill due within this many days can still be paid on time. */
+const LOOKAHEAD_DAYS = 30;
+
 // ---- Simulation -----------------------------------------------------------
 
 /**
@@ -232,12 +237,15 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
     const delay = levers.delays?.[e.name] || 0;
     const amount = e.estimatedAmount * (isRecurring(e) ? cut : 1);
     const rank = levers.rankOverride?.[e.name] ?? (e.rank ?? 1e9);
-    for (const due of occurrences(e, endDay)) {
+    // Optional expenses have flexible timing: their due date is ignored (it can be blank), they are "due"
+    // from the start of the projection and then every period, and they are never late.
+    const flexible = e.required === false;
+    for (const due of occurrences(flexible ? { ...e, nextDue: asOf } : e, endDay)) {
       let notBefore = addDays(due, delay);
       if (gate && gate > notBefore) notBefore = gate;
       if (notBefore < asOf) notBefore = asOf;
       items.push({
-        name: e.name, required: e.required, rank, due, amount,
+        name: e.name, required: e.required, flexible, rank, due, amount,
         notBefore, exp: e, paidOn: null, fee: 0, daysLate: 0, owedTo: e.f10PaidBy && !e.f10Reimbursed ? e.f10PaidBy : null,
         gated: !!gate && gate > due,
       });
@@ -258,6 +266,22 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   const weeks = [];
   const monthMap = new Map(); // calendar month -> {month, first, last, income, balance}
 
+  const incomeOn = (d) => (dayOfWeek(d) === 0 ? gross * (localPctFor(d, exceptions) / 100) : 0) + (help.get(d) || 0);
+  // Would paying an optional bill of `spend` today still leave enough, counting money that arrives
+  // before each date, to pay every required bill due in the next LOOKAHEAD_DAYS on its due date?
+  const keepsRequiredOnTime = (spend, day) => {
+    const soon = addDays(day, LOOKAHEAD_DAYS);
+    const need = unpaid.filter((o) => !o.flexible && o.due <= soon).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+    let bal = cash - spend, cursor = day;
+    for (const o of need) {
+      const when = o.due > day ? o.due : day;
+      while (cursor < when) { cursor = addDays(cursor, 1); bal += incomeOn(cursor); }
+      bal -= o.amount;
+      if (bal < 0) return false;
+    }
+    return true;
+  };
+
   for (let day = asOf; day <= endDay; day = addDays(day, 1)) {
     let income = 0;
     if (dayOfWeek(day) === 0) income += gross * (localPctFor(day, exceptions) / 100);
@@ -275,9 +299,9 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
     for (let i = 0; i < unpaid.length; ) {
       const it = unpaid[i];
       if (it.notBefore > day) { i++; continue; }
-      const daysLate = diffDays(day, it.due);
+      const daysLate = it.flexible ? 0 : diffDays(day, it.due);
       const fee = lateFee(it.exp, it.amount, daysLate);
-      if (cash >= it.amount + fee) {
+      if (cash >= it.amount + fee && (!it.flexible || keepsRequiredOnTime(it.amount + fee, day))) {
         cash -= it.amount + fee;
         weekPaid += it.amount + fee;
         it.paidOn = day; it.fee = fee; it.daysLate = Math.max(0, daysLate);
@@ -296,7 +320,9 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
 
   const billsInHorizon = items.filter((i) => i.due <= endDay);
   const annualExpenses = billsInHorizon.reduce((s, i) => s + i.amount, 0);
-  const lateItems = items.filter((i) => (i.paidOn ? i.paidOn > i.due : i.due < endDay));
+  const isLate = (i) => !i.flexible && (i.paidOn ? i.paidOn > i.due : i.due < endDay);
+  const lateItems = items.filter((i) => isLate(i) && (!i.paidOn || i.daysLate >= LATE_NOTICE_DAYS || i.fee > 0));
+  const minorLate = items.filter((i) => isLate(i) && i.paidOn && i.daysLate < LATE_NOTICE_DAYS && !(i.fee > 0)).length;
   const firstLate = lateItems.map((i) => i.due).sort()[0] || null;
   const totalFees = items.reduce((s, i) => s + i.fee, 0);
   const unpaidItems = items.filter((i) => !i.paidOn);
@@ -313,6 +339,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
       unpaidAmount: unpaidItems.reduce((s, i) => s + i.amount, 0),
       weeklyGross: gross,
       lateCount: lateItems.length,
+      minorLate, // paid a few days late, no fee: not worth a warning
     },
   };
 }
