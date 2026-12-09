@@ -215,7 +215,16 @@ test('monthlySummary groups income and bills by month and ignores the day a bill
   // each month's income equals what the simulation took in that month
   const total = ms.reduce((t, m) => t + m.income, 0);
   assert.ok(total <= sim.metrics.annualIncome + 1e-9);
-  assert.equal(ms[ms.length - 1].balance, sim.months.find((m) => m.month === ms[ms.length - 1].month).balance);
+});
+
+test('monthly balance is start + income - bills due, so it goes negative when bills outrun income', () => {
+  const e = mk({ frequency: 'monthly', estimatedAmount: 4000, nextDue: '2026-12-01' }); // $4,000/mo vs ~$3,000/mo income
+  const sim = simulate(base([e], 500), emptyLevers(), 26);
+  const ms = monthlySummary(sim);
+  let run = 500;
+  for (const m of ms) { run += m.income - m.bills; assert.ok(Math.abs(m.balance - run) < 1e-6); }
+  assert.ok(ms.at(-1).balance < 0, `last balance ${ms.at(-1).balance}`);
+  assert.ok(ms.at(-1).balance < ms[1].balance, 'keeps falling, never recovers');
 });
 
 test('monthlySummary drops a trailing partial month', () => {

@@ -304,7 +304,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   const breakEvenPct = incomeTotal > 0 ? ((levers.participationPct ?? baseline.participationPct) * annualExpenses) / incomeTotal : null;
 
   return {
-    items, weeks, months: [...monthMap.values()], minCash, endCash: cash,
+    items, weeks, months: [...monthMap.values()], startBalance: localeBalance, minCash, endCash: cash,
     metrics: {
       annualIncome: incomeTotal, annualDistrictHelp: helpTotal, annualExpenses, gap,
       monthlyGap: gap / ((horizonWeeks * 12) / 52), // 52 weeks = 12 months, so a month is a twelfth
@@ -323,19 +323,24 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
  * One row per whole calendar month of the simulation (a trailing partial month is dropped; a partial
  * first month is kept and flagged). Bills are grouped by the month they are DUE, so it does not
  * matter on which day they are paid; late fees count in the month of the bill they belong to.
- * balance = locale balance at the end of the month, from the day-by-day simulation.
+ * balance = what the locale balance would be at the end of the month if every bill due so far were
+ * paid: starting balance + all income so far - all bills due so far. It goes negative when bills
+ * outrun income. (The day-by-day simulation never lets cash go below zero; it leaves bills it cannot
+ * afford unpaid, which would make the balance look like it is recovering.)
  * returns [{month 'YYYY-MM', income, bills, net, short, balance, partialFrom}]
  */
 export function monthlySummary(sim) {
   const rows = [];
+  let running = sim.startBalance ?? 0;
   for (const m of sim.months) {
     const [y, mo] = m.month.split('-').map(Number);
     const monthEnd = fmt(new Date(Date.UTC(y, mo, 0)));
     if (m.last < monthEnd) continue; // horizon ends mid-month
     const bills = sim.items.filter((i) => i.due.slice(0, 7) === m.month).reduce((t, i) => t + i.amount + i.fee, 0);
+    running += m.income - bills;
     rows.push({
       month: m.month, income: m.income, bills, net: m.income - bills, short: bills > m.income + 0.005,
-      balance: m.balance, partialFrom: m.first === `${m.month}-01` ? null : m.first,
+      balance: running, partialFrom: m.first === `${m.month}-01` ? null : m.first,
     });
   }
   return rows;

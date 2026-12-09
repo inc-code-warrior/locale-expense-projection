@@ -104,6 +104,8 @@ f.addEventListener('load', async () => {
     check('lowering participation flips surplus to shortfall', before !== after && after.includes('shortfall'), `${before} -> ${after}`);
     check('baseline ghost line appears when levers change', !!d.querySelector('#chart-main .line-base'));
     check('shortfall months get a red band and a note when participation is low', d.querySelectorAll('#chart-main .short-band').length >= 6 && /Bills are more than income in/.test(text($('chart-note'))), text($('chart-note')).slice(0, 90));
+    const lowBal = [...d.querySelectorAll('#table-main tr')].slice(1).map((r) => r.children[4].textContent);
+    check('balance goes negative (not up) when bills outrun income', lowBal.some((t) => t.startsWith('-')), lowBal.join(' '));
     check('legend explains the red band', text(d.querySelector('#chart-main .legend')).includes('Bills more than income'));
     $('btn-reset').click();
     check('reset restores', text(tile(/surplus|shortfall/)) === before);
