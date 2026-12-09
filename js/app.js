@@ -2,10 +2,10 @@ import { CONFIG } from './config.js';
 import { initAuth, getToken, signOut, signedIn, signedInBefore } from './auth.js';
 import { fetchSheetValues, buildDataset } from './data.js';
 import {
-  computeBaseline, simulate, emptyLevers, fundingLine, fundsThrough, f10Status, weeklyGross, localPctFor, defaultLocalPct,
-  addDays, addMonths, diffDays, dayOfWeek, nextSundayOnOrAfter,
+  computeBaseline, simulate, monthlySummary, emptyLevers, fundingLine, fundsThrough, f10Status,
+  addMonths, diffDays,
 } from './model.js';
-import { balanceChart, money, shortDate, longDate, esc } from './charts.js';
+import { monthlyChart, monthName, money, shortDate, longDate, esc } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -189,36 +189,25 @@ function renderKpis(sim) {
       <div class="note">${m.unpaidCount ? `${m.unpaidCount} bills (${money(m.unpaidAmount)}) unpaid by year end` : 'All bills paid within 12 months'}</div></div>`;
 }
 
-const splitNote = (pct) => (pct > 0 && pct < 100 ? `Split week: ${pct}% stays local` : '');
-
 function renderMain(sim, base) {
   const changed = levelChanged(state.levers);
-  const balanceOf = (r) => new Map(r.weeks.filter((w) => dayOfWeek(w.date) === 0).map((w) => [w.date, w.balance]));
-  const balance = [{ key: 'plan', label: changed ? 'Locale balance (your plan)' : 'Locale balance (projected)', cls: 'line-balance', byDate: balanceOf(sim) }];
-  if (changed) balance.push({ key: 'base', label: 'Locale balance (sheet values)', cls: 'line-base', byDate: balanceOf(base) });
+  const months = monthlySummary(sim);
+  const balanceOf = (r) => new Map(monthlySummary(r).map((m) => [m.month, m.balance]));
+  const balance = [{ label: changed ? 'Locale balance, end of month (your plan)' : 'Locale balance, end of month', cls: 'line-balance', byMonth: balanceOf(sim) }];
+  if (changed) balance.push({ label: 'Locale balance (sheet values)', cls: 'line-base', byMonth: balanceOf(base) });
 
-  // Projected columns are the Sundays the simulation steps through; history stops just before them.
-  // Weeks whose offering goes to district simply have no income bar: those funds are not tracked.
-  const gross = weeklyGross(state.baseline, state.levers);
-  const weeks = sim.weeks.filter((w) => dayOfWeek(w.date) === 0);
-  const proj = weeks.map((w) => {
-    const pct = localPctFor(w.date, state.ds.exceptions);
-    const local = (gross * pct) / 100;
-    return { date: w.date, income: w.income, local, help: Math.max(0, w.income - local), paid: w.paid, note: splitNote(pct) };
-  });
-  const firstProj = weeks[0]?.date || nextSundayOnOrAfter(state.asOf);
-  const hist = [...state.ds.participation].sort((a, b) => (a.date < b.date ? -1 : 1))
-    .filter((r) => r.date < firstProj).slice(-13).map((r) => {
-      const pct = r.localPct ?? defaultLocalPct(r.date);
-      return { date: r.date, income: (r.total * pct) / 100, note: splitNote(pct) };
-    });
+  const marks = sim.metrics.firstLate ? [{ month: sim.metrics.firstLate.slice(0, 7), label: 'First late bill' }] : [];
+  monthlyChart($('chart-main'), { months, balance, marks, asOf: state.asOf });
 
-  const marks = sim.metrics.firstLate ? [{ date: sim.metrics.firstLate, label: 'First late bill' }] : [];
-  balanceChart($('chart-main'), { hist, proj, balance, marks, asOf: state.asOf });
-  $('chart-note').textContent = `Each week: income (bars up), bills paid (bars down), and the locale balance left after both (line), starting from ${money(state.ds.settings.localeBalance)} on ${longDate(state.asOf)}. Offerings that go to district are not counted, so those weeks show no income bar. Bills are paid in rank order whenever the balance covers them.`;
-  $('table-main').innerHTML = `<div class="scroll"><table class="data"><tr><th>Week ending</th><th class="num">Income</th><th class="num">Bills paid</th><th class="num">Locale balance${changed ? ' (your plan)' : ''}</th>${changed ? '<th class="num">Locale balance (sheet values)</th>' : ''}</tr>` +
-    [...hist.map((h) => ({ ...h, kind: 'actual' })), ...proj.map((p) => ({ ...p, kind: 'projected' }))].map((r) =>
-      `<tr><td>${esc(longDate(r.date))}</td><td class="num">${money(r.income)} <span class="muted">${r.kind === 'actual' ? 'actual' : 'proj.'}</span></td><td class="num">${r.kind === 'projected' ? money(r.paid) : ''}</td><td class="num">${balance[0].byDate.has(r.date) ? money(balance[0].byDate.get(r.date)) : ''}</td>${changed ? `<td class="num">${balance[1].byDate.has(r.date) ? money(balance[1].byDate.get(r.date)) : ''}</td>` : ''}</tr>`).join('') +
+  const shortMonths = months.filter((m) => m.short);
+  $('chart-note').textContent = shortMonths.length
+    ? `Bills are more than income in ${shortMonths.length} of the next ${months.length} months (${shortMonths.slice(0, 4).map((m) => monthName(m.month)).join(', ')}${shortMonths.length > 4 ? ', …' : ''}), marked ▼ on a red band. `
+      + `Bills are grouped by the month they are due. Income is giving that stays local plus district help; offerings that go to district are not counted. The line starts from ${money(state.ds.settings.localeBalance)} on ${longDate(state.asOf)}.`
+    : `Income is more than bills in every one of the next ${months.length} months. Bills are grouped by the month they are due. Income is giving that stays local plus district help; offerings that go to district are not counted. The line starts from ${money(state.ds.settings.localeBalance)} on ${longDate(state.asOf)}.`;
+
+  $('table-main').innerHTML = `<div class="scroll"><table class="data"><tr><th>Month</th><th class="num">Income</th><th class="num">Bills due</th><th class="num">Income minus bills</th><th class="num">Locale balance (end)${changed ? ', your plan' : ''}</th>${changed ? '<th class="num">Locale balance, sheet values</th>' : ''}</tr>` +
+    months.map((m) =>
+      `<tr><td>${esc(monthName(m.month, true))}${m.partialFrom ? ` <span class="muted">from ${esc(shortDate(m.partialFrom))}</span>` : ''}</td><td class="num">${money(m.income)}</td><td class="num">${money(m.bills)}</td><td class="num ${m.short ? 'late' : 'ontime'}">${m.short ? '▼ ' : ''}${money(m.net)}</td><td class="num">${money(m.balance)}</td>${changed ? `<td class="num">${balance[1].byMonth.has(m.month) ? money(balance[1].byMonth.get(m.month)) : ''}</td>` : ''}</tr>`).join('') +
     '</table></div>';
 }
 

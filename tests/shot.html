@@ -12,5 +12,11 @@ const html = (await (await fetch('../index.html')).text())
     `<script type="module">import { start } from './js/app.js'; start({ source: async () => window.__ds() });<\/script>`);
 const today = new Date().toLocaleDateString('en-CA');
 window.__ds = () => churchDataset(today);
-document.open(); document.write(html); document.close();
+window.__after = () => {
+  // ?part=30 sets the participation lever so the shortfall view can be photographed
+  const part = new URLSearchParams(location.search).get('part');
+  const el = document.getElementById('in-part');
+  if (part && el) { el.value = part; el.dispatchEvent(new Event('input', { bubbles: true })); }
+};
+document.open(); document.write(html.replace('</body>', '<script>setTimeout(() => window.__after && window.__after(), 1500)<\/script></body>')); document.close();
 </script>

@@ -43,20 +43,19 @@ f.addEventListener('load', async () => {
     check('bills per month = $3,669', bills.includes('$3,669'), bills);
     check('surplus tile = income minus bills', /Monthly surplus.*\$381/.test(text(tile(/surplus|shortfall/))), text(tile(/surplus|shortfall/)));
 
-    // one chart, income up / bills down / balance line
+    // one monthly combo chart: income bar + bills bar per month, balance line, shortfall bands
     check('exactly one chart svg', d.querySelectorAll('svg').length === 1);
-    const zero = parseFloat(d.querySelector('#chart-main line.baseline').getAttribute('y1'));
-    const incomeBars = [...d.querySelectorAll('#chart-main .bar.income-actual, #chart-main .bar.income-proj')];
+    const incomeBars = [...d.querySelectorAll('#chart-main .bar.income')];
     const expenseBars = [...d.querySelectorAll('#chart-main .bar.expense')];
-    check('income bars present, actual and projected', incomeBars.length > 30 && !!d.querySelector('.bar.income-actual') && !!d.querySelector('.bar.income-proj'), `${incomeBars.length} bars`);
-    check('bills-paid bars present (one per payment week)', expenseBars.length >= 40, `${expenseBars.length} bars`);
-    check('income bars sit above zero, bill bars below zero',
-      incomeBars.every((b) => b.getBBox().y + b.getBBox().height <= zero + 0.5) && expenseBars.every((b) => b.getBBox().y >= zero - 0.5));
-    check('locale balance line drawn', !!d.querySelector('#chart-main polyline.line-balance'));
+    check('12 months of income bars and 12 of bill bars', incomeBars.length === 12 && expenseBars.length === 12, `${incomeBars.length}/${expenseBars.length}`);
+    const zero = parseFloat(d.querySelector('#chart-main line.baseline').getAttribute('y1'));
+    check('bars grow up from the zero line', [...incomeBars, ...expenseBars].every((b) => Math.abs(b.getBBox().y + b.getBBox().height - zero) < 0.6));
+    check('locale balance line with a point per month', !!d.querySelector('#chart-main polyline.line-balance') && d.querySelectorAll('#chart-main .pt').length === 12);
     const legend = text(d.querySelector('#chart-main .legend'));
-    check('legend: income, bills paid, locale balance, no district week',
-      legend.includes('Income (actual)') && legend.includes('Bills paid') && legend.includes('Locale balance') && !/district/i.test(legend), legend);
-    check('no district-week marks on the chart', !d.querySelector('#chart-main .district') && !/district week/i.test(text($('chart-note'))));
+    check('legend: income, bills due, locale balance, no district week',
+      legend.includes('Income') && legend.includes('Bills due') && legend.includes('Locale balance') && !/district/i.test(legend), legend);
+    check('no weekly bars or district-week marks', !d.querySelector('#chart-main .district') && !d.querySelector('#chart-main .bar.income-actual') && !/district week/i.test(text($('chart-note'))));
+    check('chart note says no month is short when income covers bills', /more than bills in every one/.test(text($('chart-note'))), text($('chart-note')).slice(0, 90));
     check('no leftover second chart or Coming due section', !$('chart-income') && !$('upcoming'));
 
     // levers panel is simplified
@@ -104,6 +103,8 @@ f.addEventListener('load', async () => {
     const after = text(tile(/surplus|shortfall/));
     check('lowering participation flips surplus to shortfall', before !== after && after.includes('shortfall'), `${before} -> ${after}`);
     check('baseline ghost line appears when levers change', !!d.querySelector('#chart-main .line-base'));
+    check('shortfall months get a red band and a note when participation is low', d.querySelectorAll('#chart-main .short-band').length >= 6 && /Bills are more than income in/.test(text($('chart-note'))), text($('chart-note')).slice(0, 90));
+    check('legend explains the red band', text(d.querySelector('#chart-main .legend')).includes('Bills more than income'));
     $('btn-reset').click();
     check('reset restores', text(tile(/surplus|shortfall/)) === before);
     $('in-cut').value = 20; fire($('in-cut'));
@@ -150,7 +151,7 @@ f.addEventListener('load', async () => {
 
     d.querySelector('.tableview summary').click();
     const head = text(d.querySelector('#table-main tr'));
-    check('table view has income, bills paid and locale balance columns', head.includes('Income') && head.includes('Bills paid') && head.includes('Locale balance') && d.querySelectorAll('#table-main tr').length > 60, head);
+    check('table view has month, income, bills due and locale balance columns', head.includes('Month') && head.includes('Income') && head.includes('Bills due') && head.includes('Locale balance') && d.querySelectorAll('#table-main tr').length === 13, head + ' rows=' + d.querySelectorAll('#table-main tr').length);
 
     // phone width: no sideways scrolling
     f.style.width = '390px';

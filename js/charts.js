@@ -7,6 +7,8 @@ export const shortDate = (s) =>
   parseDate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 export const longDate = (s) =>
   parseDate(s).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+export const monthName = (m, long = false) =>
+  parseDate(`${m}-01`).toLocaleDateString('en-US', { month: long ? 'long' : 'short', year: long ? 'numeric' : undefined, timeZone: 'UTC' });
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** 1, 2, 2.5, 5 x 10^n: the smallest "nice" step that is at least `raw`. */
@@ -17,117 +19,105 @@ const niceStep = (raw) => {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 };
 
-const W = 760, H = 340, M = { l: 60, r: 16, t: 14, b: 30 };
+const W = 760, H = 340, M = { l: 62, r: 16, t: 14, b: 32 };
 const pw = W - M.l - M.r, ph = H - M.t - M.b;
 
 const roundedTop = (x, y, w, h, r) => {
   r = Math.min(r, h, w / 2);
   return `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
 };
-const roundedBottom = (x, y, w, h, r) => {
-  r = Math.min(r, h, w / 2);
-  return `M${x},${y} V${y + h - r} Q${x},${y + h} ${x + r},${y + h} H${x + w - r} Q${x + w},${y + h} ${x + w},${y + h - r} V${y} Z`;
-};
 
 const legend = (items) =>
   '<div class="legend">' + items.map((i) => `<span><i class="sw ${i.cls}"></i>${esc(i.label)}</span>`).join('') + '</div>';
 
 /**
- * One chart, one dollar axis, one column per week:
- *   bars above zero  = income that week (giving, plus district help when it lands)
- *   bars below zero  = bills paid that week
- *   line             = locale balance left at the end of the week, after income and bills
+ * Combo chart, one column pair per month:
+ *   green bar = income that month (giving plus district help)
+ *   red bar   = bills due that month
+ *   line      = locale balance at the end of the month
+ *   a red band behind a month means bills are more than income that month
  *
- * hist:    [{date, income}]                            past Sundays (actual giving; payments are not tracked)
- * proj:    [{date, income, local, help, paid}]         future weeks from the simulation
- * balance: [{key, label, cls, byDate: Map(date -> balance)}]   first entry is the current plan
- * marks:   [{date, label}]                             vertical annotations
+ * months:  [{month, income, bills, net, short, balance, partialFrom}]   (model.monthlySummary)
+ * balance: [{label, cls, byMonth: Map(month -> balance)}]              first entry is the current plan
+ * marks:   [{month, label}]                                            vertical annotations
  */
-export function balanceChart(el, { hist, proj, balance, marks = [], asOf }) {
-  const all = [...hist.map((h) => ({ ...h, kind: 'actual' })), ...proj.map((p) => ({ ...p, kind: 'projected' }))];
-  const n = all.length;
-  const maxUp = Math.max(...all.map((a) => a.income), ...balance.flatMap((s) => [...s.byDate.values()]), 1);
-  const maxDown = Math.max(...all.map((a) => a.paid || 0), 0);
-  const step = niceStep((maxUp + maxDown) / 5);
-  const top = Math.ceil(maxUp / step) * step;
-  const bottom = -Math.ceil(maxDown / step) * step;
+export function monthlyChart(el, { months, balance, marks = [], asOf }) {
+  const n = months.length;
+  const vals = [...months.flatMap((m) => [m.income, m.bills]), ...balance.flatMap((s) => [...s.byMonth.values()]), 0];
+  const lo = Math.min(...vals), hi = Math.max(...vals, 1);
+  const step = niceStep((hi - Math.min(lo, 0)) / 5);
+  const top = Math.ceil(hi / step) * step;
+  const bottom = lo < 0 ? Math.floor(lo / step) * step : 0;
   const range = top - bottom;
   const slot = pw / Math.max(n, 1);
-  const bw = Math.max(2, Math.min(14, slot - 2));
-  const xOf = (i) => M.l + slot * i + slot / 2;
+  const bw = Math.max(6, Math.min(26, slot / 2 - 3));
+  const cx = (i) => M.l + slot * i + slot / 2;
   const yOf = (v) => M.t + ((top - v) / range) * ph;
   const y0 = yOf(0);
 
   let svg = '';
+  // shortfall bands first (behind everything)
+  months.forEach((m, i) => {
+    if (m.short) svg += `<rect class="short-band" x="${M.l + slot * i + 1}" y="${M.t}" width="${slot - 2}" height="${ph}" rx="4"/>`;
+  });
   for (let v = bottom; v <= top + 1e-9; v += step) {
     const y = yOf(v);
     svg += `<line class="grid" x1="${M.l}" x2="${W - M.r}" y1="${y}" y2="${y}"/><text class="axis" x="${M.l - 8}" y="${y + 4}" text-anchor="end">${money(v)}</text>`;
   }
   svg += `<line class="baseline" x1="${M.l}" x2="${W - M.r}" y1="${y0}" y2="${y0}"/>`;
 
-  let lastMonth = '';
-  all.forEach((a, i) => {
-    const key = a.date.slice(0, 7);
-    if (key !== lastMonth) {
-      lastMonth = key;
-      if (i > 0) svg += `<text class="axis" x="${xOf(i)}" y="${H - 8}" text-anchor="middle">${parseDate(a.date).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}</text>`;
-    }
+  months.forEach((m, i) => {
+    const x = cx(i);
+    const label = monthName(m.month) + (m.month.endsWith('-01') || i === 0 ? ` '${m.month.slice(2, 4)}` : '');
+    svg += `<text class="axis" x="${x}" y="${H - 10}" text-anchor="middle">${esc(i === 0 || m.month.endsWith('-01') ? label : monthName(m.month))}</text>`;
+    const ih = ((m.income - 0) / range) * ph, bh = (m.bills / range) * ph;
+    if (ih > 0.5) svg += `<path class="bar income" d="${roundedTop(x - bw - 1, y0 - ih, bw, ih, 4)}"/>`;
+    if (bh > 0.5) svg += `<path class="bar expense" d="${roundedTop(x + 1, y0 - bh, bw, bh, 4)}"/>`;
+    if (m.short) svg += `<text class="short-flag" x="${x}" y="${M.t + 12}" text-anchor="middle">▼</text>`;
   });
 
-  // bars first so the balance line sits on top
-  all.forEach((a, i) => {
-    const up = (a.income / range) * ph;
-    if (up > 0.5) svg += `<path class="bar ${a.kind === 'actual' ? 'income-actual' : 'income-proj'}" d="${roundedTop(xOf(i) - bw / 2, y0 - up, bw, up, Math.min(4, bw / 2))}"/>`;
-    const down = ((a.paid || 0) / range) * ph;
-    if (down > 0.5) svg += `<path class="bar expense" d="${roundedBottom(xOf(i) - bw / 2, y0, bw, down, Math.min(4, bw / 2))}"/>`;
-  });
-
-  if (hist.length && proj.length) {
-    const x = M.l + slot * hist.length;
-    svg += `<line class="mark" x1="${x}" x2="${x}" y1="${M.t}" y2="${M.t + ph}"/><text class="mark-label" x="${x + 6}" y="${M.t + 12}">Today</text>`;
+  for (const mk of marks) {
+    const i = months.findIndex((m) => m.month >= mk.month);
+    if (i < 0) continue;
+    const x = cx(i);
+    svg += `<line class="mark" x1="${x}" x2="${x}" y1="${M.t}" y2="${M.t + ph}"/><text class="mark-label" x="${Math.min(x + 6, W - 120)}" y="${M.t + 26}">${esc(mk.label)}</text>`;
   }
 
   for (const s of [...balance].reverse()) {
-    const pts = all.map((a, i) => (s.byDate.has(a.date) ? `${xOf(i).toFixed(1)},${yOf(s.byDate.get(a.date)).toFixed(1)}` : null)).filter(Boolean);
+    const pts = months.map((m, i) => (s.byMonth.has(m.month) ? `${cx(i).toFixed(1)},${yOf(s.byMonth.get(m.month)).toFixed(1)}` : null)).filter(Boolean);
     if (pts.length) svg += `<polyline class="line ${s.cls}" points="${pts.join(' ')}"/>`;
-  }
-
-  for (const m of marks) {
-    const i = all.findIndex((a) => a.kind === 'projected' && a.date >= m.date);
-    if (i < 0) continue;
-    const x = xOf(i);
-    svg += `<line class="mark" x1="${x}" x2="${x}" y1="${M.t}" y2="${M.t + ph}"/><text class="mark-label" x="${Math.min(x + 6, W - 110)}" y="${M.t + 26}">${esc(m.label)}</text>`;
+    months.forEach((m, i) => {
+      if (s.byMonth.has(m.month) && s === balance[0]) svg += `<circle class="pt ${s.cls}" cx="${cx(i).toFixed(1)}" cy="${yOf(s.byMonth.get(m.month)).toFixed(1)}" r="3.5"/>`;
+    });
   }
 
   svg += `<g class="hover" style="display:none"><line class="cross" y1="${M.t}" y2="${M.t + ph}"/>` +
-    balance.map((s) => `<circle class="dot ${s.cls}" r="4"/>`).join('') + '</g>';
+    balance.map((s) => `<circle class="dot ${s.cls}" r="5"/>`).join('') + '</g>';
   svg += `<rect class="hit" x="${M.l}" y="${M.t}" width="${pw}" height="${ph}" fill="transparent"/>`;
 
+  const anyShort = months.some((m) => m.short);
   el.innerHTML =
     legend([
-      { label: 'Income (actual)', cls: 'bar-actual' },
-      { label: 'Income (projected)', cls: 'bar-projected' },
-      { label: 'Bills paid (projected)', cls: 'bar-expense' },
+      { label: 'Income', cls: 'bar-income' },
+      { label: 'Bills due', cls: 'bar-expense' },
       ...balance.map((s) => ({ label: s.label, cls: s.cls })),
+      ...(anyShort ? [{ label: 'Bills more than income', cls: 'band-short' }] : []),
     ]) +
-    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly income above zero, bills paid below zero, and projected locale balance as a line, starting ${esc(asOf)}">${svg}</svg>`;
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly income and bills as bars, with the projected locale balance as a line, starting ${esc(asOf)}">${svg}</svg>`;
 
-  attachHover(el, n, xOf, (i) => {
-    const a = all[i];
-    const rows = [];
-    if (a.kind === 'actual') {
-      rows.push(`<div>Actual giving to the local church: ${money(a.income)}</div>`);
-    } else {
-      rows.push(`<div>Income: ${money(a.income)}${a.help > 0 ? ` <span class="muted">(${money(a.local)} giving + ${money(a.help)} district help)</span>` : ''}</div>`);
-      rows.push(`<div>Bills paid: ${money(a.paid)}</div>`);
-      rows.push(`<div>Net for the week: ${a.income - a.paid >= 0 ? '+' : ''}${money(a.income - a.paid)}</div>`);
-    }
-    if (a.note) rows.push(`<div class="muted">${esc(a.note)}</div>`);
-    for (const s of balance) if (s.byDate.has(a.date)) rows.push(`<div><span class="sw ${s.cls}"></span>${esc(s.label)}: ${money(s.byDate.get(a.date))}</div>`);
+  attachHover(el, n, cx, (i) => {
+    const m = months[i];
+    const rows = [
+      `<div><span class="sw bar-income"></span>Income: ${money(m.income)}</div>`,
+      `<div><span class="sw bar-expense"></span>Bills due: ${money(m.bills)}</div>`,
+      `<div class="${m.short ? 'late' : 'ontime'}">${m.short ? '▼ Short by ' + money(-m.net) : '✓ Left over ' + money(m.net)}</div>`,
+    ];
+    for (const s of balance) if (s.byMonth.has(m.month)) rows.push(`<div><span class="sw ${s.cls}"></span>${esc(s.label)}: ${money(s.byMonth.get(m.month))}</div>`);
+    if (m.partialFrom) rows.push(`<div class="muted">Counts from ${esc(shortDate(m.partialFrom))} on</div>`);
     return {
-      x: xOf(i),
-      dots: balance.map((s) => (s.byDate.has(a.date) ? yOf(s.byDate.get(a.date)) : -50)),
-      html: `<strong>Week ending ${esc(longDate(a.date))}</strong>${rows.join('')}`,
+      x: cx(i),
+      dots: balance.map((s) => (s.byMonth.has(m.month) ? yOf(s.byMonth.get(m.month)) : -50)),
+      html: `<strong>${esc(monthName(m.month, true))}</strong>${rows.join('')}`,
     };
   });
 }

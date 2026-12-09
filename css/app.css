@@ -130,17 +130,22 @@ table.data td:nth-child(5), table.data td:nth-child(8), table.data td.num { whit
 tr.line-row.ok td { border-bottom-color: var(--good); }
 tr.line-row.ok span { color: var(--good); background: var(--good-bg); }
 
-/* Balance chart: income (blue) up, bills (orange) down, locale balance as a neutral ink line */
-.sw.bar-actual { background: var(--series-1); height: 10px; }
-.sw.bar-projected { background: var(--series-1); opacity: .45; height: 10px; }
-.sw.bar-expense { background: var(--series-2); height: 10px; }
+/* Monthly chart: income (green) and bills (red) as bars, locale balance as an ink line */
+:root { --income: #2e9e4f; --expense: #d03b3b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --income: #3fb762; --expense: #e66767; } }
+:root[data-theme="dark"] { --income: #3fb762; --expense: #e66767; }
+.sw.bar-income { background: var(--income); height: 10px; }
+.sw.bar-expense { background: var(--expense); height: 10px; }
+.sw.band-short { background: var(--critical-bg); height: 10px; outline: 1px solid var(--expense); }
 .sw.line-balance { background: var(--ink); }
 .sw.line-base { background: var(--muted); }
-.bar.income-actual { fill: var(--series-1); }
-.bar.income-proj { fill: var(--series-1); opacity: .45; }
-.bar.expense { fill: var(--series-2); }
-.line.line-balance { stroke: var(--ink); stroke-width: 2.5; }
-.line.line-base { stroke: var(--muted); stroke-dasharray: 5 4; }
+.bar.income { fill: var(--income); }
+.bar.expense { fill: var(--expense); }
+.short-band { fill: var(--critical-bg); }
+.short-flag { fill: var(--expense); font-size: 11px; }
+.line.line-balance { stroke: var(--ink); stroke-width: 2.5; fill: none; }
+.line.line-base { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 5 4; fill: none; }
+.pt.line-balance { fill: var(--ink); stroke: var(--surface); stroke-width: 1.5; }
 .dot { stroke: var(--surface); stroke-width: 2; }
 .dot.line-balance { fill: var(--ink); }
 .dot.line-base { fill: var(--muted); }

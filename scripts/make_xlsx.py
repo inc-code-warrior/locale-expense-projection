@@ -44,7 +44,77 @@ def cell(ref: str, value: str, header: bool) -> str:
     return f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{escape(value)}</t></is></c>'
 
 
-def sheet_xml(rows: list[list[str]]) -> str:
+# Per-column rules so a typo in the sheet cannot break the app.
+#   ("list", [values]) -> dropdown   ("date",) -> must be a date (Sheets shows a date picker)
+#   ("whole", min, max) / ("decimal", min, max) -> number limits
+FREQS = ["weekly", "biweekly", "monthly", "quarterly", "semiannual", "annual", "one-time"]
+PCT = ("decimal", 0, 100)
+MONEY = ("decimal", 0, None)
+RULES = {
+    "Expenses": {
+        "Priority rank": ("whole", 1, None),
+        "Estimated amount": MONEY,
+        "Frequency": ("list", FREQS),
+        "Next due date": ("date",),
+        "Required or optional": ("list", ["required", "optional"]),
+        "F-10 submitted": ("date",),
+        "F-10 approved date": ("date",),
+        "F-10 reimbursed date": ("date",),
+        "Late fee type": ("list", ["flat", "percent"]),
+        "Late fee amount": MONEY,
+        "Late fee grace days": ("whole", 0, None),
+        "Late fee repeats monthly": ("list", ["yes", "no"]),
+    },
+    "Participation": {
+        "Sunday date": ("date",), "Total given": MONEY, "Givers": ("whole", 0, None),
+        "Total members": ("whole", 0, None), "Local %": PCT,
+    },
+    "Exceptions": {"Date": ("date",), "Local %": PCT},
+    "DistrictHelp": {
+        "Start date": ("date",), "Amount": MONEY, "Type": ("list", ["monthly", "one-time"]), "End date": ("date",),
+    },
+    "Scenarios": {
+        "Participation pct": PCT, "Avg per giver": MONEY, "Expense cut pct": PCT, "District help amount": MONEY,
+        "District help type": ("list", ["monthly", "one-time"]),
+        "District help start": ("date",), "District help end": ("date",),
+    },
+}
+MIN_DATE = (date(2020, 1, 1) - EPOCH).days
+MAX_DATE = (date(2100, 1, 1) - EPOCH).days
+LAST_ROW = 1000
+
+
+def validations_xml(tab: str, headers: list[str]) -> str:
+    out = []
+    for i, h in enumerate(headers):
+        rule = RULES.get(tab, {}).get(h)
+        if not rule:
+            continue
+        col = col_letter(i)
+        ref = f"{col}2:{col}{LAST_ROW}"
+        kind = rule[0]
+        if kind == "list":
+            f = '<formula1>"' + ",".join(rule[1]) + '"</formula1>'
+            attrs, msg = 'type="list"', "Pick one of: " + ", ".join(rule[1])
+        elif kind == "date":
+            f = f"<formula1>{MIN_DATE}</formula1><formula2>{MAX_DATE}</formula2>"
+            attrs, msg = 'type="date" operator="between"', "Enter a date (use the date picker), like 2026-12-31"
+        else:
+            lo, hi = rule[1], rule[2]
+            if hi is None:
+                f, attrs = f"<formula1>{lo}</formula1>", f'type="{kind}" operator="greaterThanOrEqual"'
+                msg = f"Enter a number {lo} or higher (no $ or % signs)"
+            else:
+                f, attrs = f"<formula1>{lo}</formula1><formula2>{hi}</formula2>", f'type="{kind}" operator="between"'
+                msg = f"Enter a number from {lo} to {hi} (no % sign)"
+        out.append(
+            f'<dataValidation {attrs} allowBlank="1" showErrorMessage="1" errorStyle="stop" '
+            f'errorTitle="Not allowed" error="{escape(msg, {chr(34): "&quot;"})}" sqref="{ref}">{f}</dataValidation>'
+        )
+    return f'<dataValidations count="{len(out)}">' + "".join(out) + "</dataValidations>" if out else ""
+
+
+def sheet_xml(tab: str, rows: list[list[str]]) -> str:
     width = max((len(r) for r in rows), default=1)
     cols = "".join(f'<col min="{i + 1}" max="{i + 1}" width="22" customWidth="1"/>' for i in range(width))
     body = []
@@ -55,7 +125,7 @@ def sheet_xml(rows: list[list[str]]) -> str:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
         '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-        f"<cols>{cols}</cols><sheetData>{''.join(body)}</sheetData></worksheet>"
+        f"<cols>{cols}</cols><sheetData>{''.join(body)}</sheetData>{validations_xml(tab, rows[0] if rows else [])}</worksheet>"
     )
 
 
@@ -128,8 +198,8 @@ def main() -> None:
         z.writestr("xl/workbook.xml", workbook)
         z.writestr("xl/_rels/workbook.xml.rels", wb_rels)
         z.writestr("xl/styles.xml", STYLES)
-        for i, (_, rows) in enumerate(sheets, start=1):
-            z.writestr(f"xl/worksheets/sheet{i}.xml", sheet_xml(rows))
+        for i, (tab, rows) in enumerate(sheets, start=1):
+            z.writestr(f"xl/worksheets/sheet{i}.xml", sheet_xml(tab, rows))
     print(f"wrote {out.relative_to(ROOT)} ({len(sheets)} tabs)")
 
 

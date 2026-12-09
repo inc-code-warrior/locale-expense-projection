@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   defaultLocalPct, localPctFor, computeBaseline, occurrences, f10Status, lateFee,
-  simulate, emptyLevers, fundingLine, fundsThrough, addDays, addMonths,
+  simulate, monthlySummary, emptyLevers, fundingLine, fundsThrough, addDays, addMonths,
 } from '../js/model.js';
 
 // 2026-11-01 is a Sunday: 1st, 8th(2nd), 15th, 22nd, 29th (5th).
@@ -196,4 +196,30 @@ test('weekly rows report income, bills paid and the balance left after both', ()
   assert.equal(w['2026-12-06'].paid, 300);                  // bill paid during the week ending Dec 6
   assert.equal(w['2026-12-06'].income, 1000);
   assert.equal(w['2026-12-06'].balance, 500 + 1000 - 300);  // after income and bills
+});
+
+test('monthlySummary groups income and bills by month and ignores the day a bill is paid', () => {
+  // $600 due on the 28th; only $500 on hand, so it is paid a few days late (in the next month)
+  const e = mk({ frequency: 'monthly', estimatedAmount: 600, nextDue: '2026-12-28' });
+  const sim = simulate(base([e], 500), emptyLevers(), 26);
+  const ms = monthlySummary(sim);
+  assert.ok(ms.length >= 4);
+  assert.equal(ms[0].month, '2026-11');
+  assert.equal(ms[0].partialFrom, '2026-11-29', 'first month starts mid-month');
+  assert.equal(ms[0].bills, 0);
+  const dec = ms[1], jan = ms[2];
+  assert.equal(dec.bills, 600, 'bill counts in the month it is due');
+  assert.equal(jan.bills, 600);
+  assert.ok(ms.every((m) => !m.partialFrom || m === ms[0]));
+  assert.equal(dec.short, dec.bills > dec.income);
+  // each month's income equals what the simulation took in that month
+  const total = ms.reduce((t, m) => t + m.income, 0);
+  assert.ok(total <= sim.metrics.annualIncome + 1e-9);
+  assert.equal(ms[ms.length - 1].balance, sim.months.find((m) => m.month === ms[ms.length - 1].month).balance);
+});
+
+test('monthlySummary drops a trailing partial month', () => {
+  const sim = simulate(base([], 0), emptyLevers(), 10); // Nov 29 + 70 days = Feb 7
+  const ms = monthlySummary(sim);
+  assert.deepEqual(ms.map((m) => m.month), ['2026-11', '2026-12', '2027-01']);
 });

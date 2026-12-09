@@ -256,6 +256,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   let weekIncome = 0, weekPaid = 0;
   const unpaid = items.slice();
   const weeks = [];
+  const monthMap = new Map(); // calendar month -> {month, first, last, income, balance}
 
   for (let day = asOf; day <= endDay; day = addDays(day, 1)) {
     let income = 0;
@@ -265,6 +266,10 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
     helpTotal += helpToday;
     cash += income;
     incomeTotal += income;
+    const mk = day.slice(0, 7);
+    const mo = monthMap.get(mk) || { month: mk, first: day, last: day, income: 0, balance: cash };
+    mo.income += income;
+    monthMap.set(mk, mo);
     weekIncome += income;
 
     for (let i = 0; i < unpaid.length; ) {
@@ -280,6 +285,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
       } else i++;
     }
     if (cash < minCash) minCash = cash;
+    mo.last = day; mo.balance = cash;
     if (dayOfWeek(day) === 0 || day === endDay) {
       weeks.push({ date: day, balance: cash, income: weekIncome, paid: weekPaid });
       weekIncome = 0; weekPaid = 0;
@@ -298,7 +304,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   const breakEvenPct = incomeTotal > 0 ? ((levers.participationPct ?? baseline.participationPct) * annualExpenses) / incomeTotal : null;
 
   return {
-    items, weeks, minCash, endCash: cash,
+    items, weeks, months: [...monthMap.values()], minCash, endCash: cash,
     metrics: {
       annualIncome: incomeTotal, annualDistrictHelp: helpTotal, annualExpenses, gap,
       monthlyGap: gap / ((horizonWeeks * 12) / 52), // 52 weeks = 12 months, so a month is a twelfth
@@ -309,6 +315,30 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
       lateCount: lateItems.length,
     },
   };
+}
+
+// ---- Monthly view ---------------------------------------------------------------
+
+/**
+ * One row per whole calendar month of the simulation (a trailing partial month is dropped; a partial
+ * first month is kept and flagged). Bills are grouped by the month they are DUE, so it does not
+ * matter on which day they are paid; late fees count in the month of the bill they belong to.
+ * balance = locale balance at the end of the month, from the day-by-day simulation.
+ * returns [{month 'YYYY-MM', income, bills, net, short, balance, partialFrom}]
+ */
+export function monthlySummary(sim) {
+  const rows = [];
+  for (const m of sim.months) {
+    const [y, mo] = m.month.split('-').map(Number);
+    const monthEnd = fmt(new Date(Date.UTC(y, mo, 0)));
+    if (m.last < monthEnd) continue; // horizon ends mid-month
+    const bills = sim.items.filter((i) => i.due.slice(0, 7) === m.month).reduce((t, i) => t + i.amount + i.fee, 0);
+    rows.push({
+      month: m.month, income: m.income, bills, net: m.income - bills, short: bills > m.income + 0.005,
+      balance: m.balance, partialFrom: m.first === `${m.month}-01` ? null : m.first,
+    });
+  }
+  return rows;
 }
 
 // ---- Funding line over a horizon ---------------------------------------------------
