@@ -212,10 +212,10 @@ function helpEvents(list, startDay, endDay) {
  * paid whenever cash covers them in full; one that doesn't fit is skipped and the next
  * is tried (skip-ahead). Late fees are added at payment time.
  *
- * input: {expenses, baseline, cashOnHand, asOf, today, exceptions, districtHelp}
+ * input: {expenses, baseline, localeBalance, asOf, today, exceptions, districtHelp}
  */
 export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
-  const { baseline, cashOnHand, asOf, exceptions = [] } = input;
+  const { baseline, localeBalance, asOf, exceptions = [] } = input;
   const today = input.today || asOf;
   const endDay = addDays(asOf, horizonWeeks * 7);
   const gross = weeklyGross(baseline, levers);
@@ -249,9 +249,10 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
 
   const help = helpEvents([...(input.districtHelp || []), ...(levers.districtHelp || [])], asOf, endDay);
 
-  let cash = cashOnHand;
+  let cash = localeBalance;
   let minCash = cash;
   let incomeTotal = 0;
+  let helpTotal = 0;
   let weekIncome = 0, weekPaid = 0;
   const unpaid = items.slice();
   const weeks = [];
@@ -259,7 +260,9 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   for (let day = asOf; day <= endDay; day = addDays(day, 1)) {
     let income = 0;
     if (dayOfWeek(day) === 0) income += gross * (localPctFor(day, exceptions) / 100);
-    income += help.get(day) || 0;
+    const helpToday = help.get(day) || 0;
+    income += helpToday;
+    helpTotal += helpToday;
     cash += income;
     incomeTotal += income;
     weekIncome += income;
@@ -278,7 +281,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
     }
     if (cash < minCash) minCash = cash;
     if (dayOfWeek(day) === 0 || day === endDay) {
-      weeks.push({ date: day, cash, income: weekIncome, paid: weekPaid });
+      weeks.push({ date: day, balance: cash, income: weekIncome, paid: weekPaid });
       weekIncome = 0; weekPaid = 0;
     }
   }
@@ -297,8 +300,8 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   return {
     items, weeks, minCash, endCash: cash,
     metrics: {
-      annualIncome: incomeTotal, annualExpenses, gap,
-      monthlyGap: gap / (horizonWeeks / 4.345),
+      annualIncome: incomeTotal, annualDistrictHelp: helpTotal, annualExpenses, gap,
+      monthlyGap: gap / ((horizonWeeks * 12) / 52), // 52 weeks = 12 months, so a month is a twelfth
       breakEvenPct, firstLate, totalFees,
       unpaidCount: unpaidItems.length,
       unpaidAmount: unpaidItems.reduce((s, i) => s + i.amount, 0),
@@ -311,8 +314,8 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
 // ---- Funding line over a horizon ---------------------------------------------------
 
 /** Cash on hand plus all income (local giving and district help) arriving through `through`. */
-export function fundsThrough(sim, cashOnHand, through) {
-  return cashOnHand + sim.weeks.filter((w) => w.date <= through).reduce((s, w) => s + w.income, 0);
+export function fundsThrough(sim, localeBalance, through) {
+  return localeBalance + sim.weeks.filter((w) => w.date <= through).reduce((s, w) => s + w.income, 0);
 }
 
 /**

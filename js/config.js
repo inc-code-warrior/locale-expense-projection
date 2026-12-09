@@ -1,4 +1,4 @@
-// Fill these in after the one-time Google setup (see README.md). Leave blank to run on sample data.
+// Your Google settings (see README.md for the one-time setup).
 export const CONFIG = {
   // OAuth "Web application" client ID from Google Cloud Console (not a secret).
   GOOGLE_CLIENT_ID: '279821535278-rcre1fthv5jp97os78h7d7dbrj0gge7j.apps.googleusercontent.com',

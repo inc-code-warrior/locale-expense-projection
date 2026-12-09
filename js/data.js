@@ -1,5 +1,5 @@
-// Reads the sheet tabs (Google Sheets API or sample data) into the shapes model.js expects.
-import { addDays, fmt, nextSundayOnOrAfter, parseDate, normFreq } from './model.js';
+// Reads the sheet tabs (Google Sheets API) into the shapes model.js expects.
+import { fmt, normFreq } from './model.js';
 
 export const TABS = ['Expenses', 'Participation', 'Settings', 'Exceptions', 'DistrictHelp', 'Scenarios'];
 
@@ -84,9 +84,10 @@ export function parseSettings(values) {
   const kv = {};
   for (const r of rowsToObjects(values)) kv[normHeader(r.setting)] = r.value;
   return {
-    cashOnHand: toNum(kv.cash_on_hand, 0),
-    // normHeader drops hyphens, so "Cash as-of date" arrives as cash_asof_date; accept both spellings.
-    asOf: toDate(kv.cash_asof_date ?? kv.cash_as_of_date) || null,
+    // "Cash on hand" / "Cash as-of date" are the older names for these two settings.
+    // normHeader drops hyphens, so "Balance as-of date" arrives as balance_asof_date.
+    localeBalance: toNum(kv.locale_balance ?? kv.cash_on_hand, 0),
+    asOf: toDate(kv.balance_asof_date ?? kv.cash_asof_date) || null,
     baselineWeeks: toNum(kv.baseline_window_weeks, 13),
   };
 }
@@ -166,74 +167,3 @@ async function fetchPerTab(sheetId, token) {
   if (!out.Expenses.length) throw new Error('Could not read the Expenses tab. Check the sheet ID and tab names.');
   return out;
 }
-
-// ---- Sample data (relative to today so the demo never goes stale) -----------------
-
-const H = {
-  Expenses: ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'Category', 'Required or optional',
-    'F-10 submitted', 'F-10 approved date', 'F-10 paid by', 'F-10 reimbursed date',
-    'Late fee type', 'Late fee amount', 'Late fee grace days', 'Late fee repeats monthly', 'Notes'],
-  Participation: ['Sunday date', 'Total given', 'Givers', 'Total members', 'Local %'],
-  Settings: ['Setting', 'Value'],
-  Exceptions: ['Date', 'Local %', 'Note'],
-  DistrictHelp: ['Start date', 'Amount', 'Type', 'End date', 'Note'],
-  Scenarios: ['Name', 'Participation pct', 'Avg per giver', 'Expense cut pct', 'District help amount', 'District help type',
-    'District help start', 'District help end', 'Notes'],
-};
-
-export function sampleValues(today) {
-  const d = (n) => addDays(today, n);
-  // Next calendar date on or after today that falls on the given day of the month.
-  const nextDay = (dom) => {
-    const t = parseDate(today);
-    const thisMonth = fmt(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), dom)));
-    return thisMonth >= today ? thisMonth : fmt(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, dom)));
-  };
-  const lastSunday = addDays(today, -((parseDate(today).getUTCDay() + 7) % 7 || 7));
-  const defaultPct = (s) => {
-    const nth = Math.floor((parseDate(s).getUTCDate() - 1) / 7) + 1;
-    return nth === 2 || nth === 5 ? 0 : 100;
-  };
-  // Giving: $1,000 every Sunday, so the weekly local baseline is exactly $1,000. Givers vary a little.
-  const splitWeek = addDays(lastSunday, -7 * 9);
-  const part = [H.Participation];
-  for (let i = 25; i >= 0; i--) {
-    const date = addDays(lastSunday, -7 * i);
-    const givers = Math.round(60 + 4 * Math.sin(i * 1.7));
-    part.push([date, 1000, givers, 120, date === splitWeek ? 50 : defaultPct(date)]);
-  }
-  const OLD = d(-300); // standing F-10 approvals from earlier in the year
-  const exp = [H.Expenses,
-    [1, 'Rent - resident worker', 1100, 'monthly', nextDay(1), 'Housing', 'required', '', OLD, '', '', '', '', '', '', 'District helps with $550'],
-    [2, 'Rent - resident minister', 1000, 'monthly', nextDay(1), 'Housing', 'required', '', OLD, '', '', '', '', '', '', 'District helps with $500'],
-    [3, 'Chapel insurance', 478.85, 'monthly', nextDay(5), 'Insurance', 'required', '', OLD, '', '', '', '', '', '', ''],
-    [4, 'Pastoral insurance', 156.35, 'monthly', nextDay(5), 'Insurance', 'required', '', OLD, '', '', '', '', '', '', ''],
-    [5, 'PG&E', 400, 'monthly', nextDay(12), 'Utilities', 'required', '', OLD, '', '', '', '', '', '', 'Varies with season; update estimate'],
-    [6, 'Water - indoor', 35, 'monthly', nextDay(15), 'Utilities', 'required', '', OLD, '', '', '', '', '', '', ''],
-    [7, 'Water - outdoor', 240, 'monthly', nextDay(15), 'Utilities', 'required', '', OLD, '', '', '', '', '', '', ''],
-    [8, 'Garbage', 53, 'monthly', nextDay(20), 'Utilities', 'required', '', OLD, '', '', '', '', '', '', ''],
-    [9, 'Internet', 105.82, 'monthly', nextDay(22), 'Utilities', 'optional', '', OLD, '', '', '', '', '', '', ''],
-    [10, 'Copier', 100, 'monthly', nextDay(25), 'Office', 'optional', '', OLD, '', '', '', '', '', '', ''],
-  ];
-  const settings = [H.Settings,
-    ['Cash on hand', 500],
-    ['Cash as-of date', today],
-    ['Baseline window weeks', 13],
-  ];
-  const exceptions = [H.Exceptions, [d(100), 50, 'Example: a district week that splits the offering (delete if not real)']];
-  const helpStart = nextDay(1) > today ? nextDay(1) : addDays(nextDay(1), 31);
-  const district = [H.DistrictHelp,
-    [helpStart, 550, 'monthly', '', 'Toward rent for resident worker'],
-    [helpStart, 500, 'monthly', '', 'Toward rent for resident minister'],
-  ];
-  const scen = [H.Scenarios,
-    ['Push participation to 60%', 60, '', 0, '', '', '', '', 'Outreach campaign'],
-    ['Trim recurring 10%', '', '', 10, '', '', '', '', 'Renegotiate contracts'],
-    ['Extra district help $300/month for 6 months', '', '', 0, 300, 'monthly', d(30), d(210), ''],
-  ];
-  return { Expenses: exp, Participation: part, Settings: settings, Exceptions: exceptions, DistrictHelp: district, Scenarios: scen };
-}
-
-export const sampleDataset = (today) => buildDataset(sampleValues(today));
-
-export { nextSundayOnOrAfter };

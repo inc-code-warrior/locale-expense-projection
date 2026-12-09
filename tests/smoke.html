@@ -1,53 +1,80 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>smoke</title>
-<!-- Drives the real app in an iframe. Run: see README "Tests". Result is written to #out. -->
-<iframe id="f" src="../index.html?demo" style="width:1300px;height:2000px"></iframe>
+<!-- Loads the real index.html in an iframe, but starts the app with fixture data instead of Google.
+     Run: see README "Tests". The result is written to #out. -->
+<iframe id="f" style="width:1300px;height:2000px;border:0"></iframe>
 <pre id="out">running</pre>
-<script>
+<script type="module">
+import { churchDataset } from '../scripts/church-data.mjs';
+
 const f = document.getElementById('f');
 const results = [];
 const check = (name, ok, info = '') => results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${info ? ' :: ' + info : ''}`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const base = new URL('../', location.href).href;
+const today = new Date().toLocaleDateString('en-CA');
+window.__fixture = () => churchDataset(today);
+
+const html = (await (await fetch('../index.html')).text())
+  .replace('<head>', `<head><base href="${base}">`)
+  .replace('<script type="module" src="js/main.js"><\/script>',
+    `<script type="module">import { start } from './js/app.js'; start({ source: async () => window.parent.__fixture() });<\/script>`);
 
 f.addEventListener('load', async () => {
   try {
-    await wait(400);
     const d = f.contentDocument, w = f.contentWindow;
     const $ = (id) => d.getElementById(id);
+    for (let i = 0; i < 40 && $('app').hidden; i++) await wait(100);
     const fire = (el, type = 'input') => el.dispatchEvent(new w.Event(type, { bubbles: true }));
-    const kpi = () => d.querySelector('#kpis .kpi .value').textContent.trim();
+    const tile = (re) => [...d.querySelectorAll('#kpis .kpi')].find((k) => re.test(k.textContent));
     const errs = [];
     w.addEventListener('error', (e) => errs.push(e.message));
+    const text = (el) => el.textContent.replace(/\s+/g, ' ').trim();
 
     check('app visible', !$('app').hidden);
-    check('4 KPI tiles', d.querySelectorAll('#kpis .kpi').length === 4);
+    check('no demo banner or sample-data wording', !d.body.textContent.includes('sample data') && !d.body.textContent.includes('Sample data'));
+    check('app says "Locale balance", never "Cash on hand"', d.body.textContent.includes('Locale balance') && !d.body.textContent.includes('Cash on hand'));
 
-    // one combined chart: bars + cash line in a single svg, one axis
+    // monthly income and bills
+    check('6 KPI tiles', d.querySelectorAll('#kpis .kpi').length === 6);
+    const income = text(tile(/Income per month/)), bills = text(tile(/Bills per month/));
+    check('income per month = $3,000 giving + $1,050 district help', income.includes('$4,050') && income.includes('$3,000 giving + $1,050 district help'), income);
+    check('bills per month = $3,669', bills.includes('$3,669'), bills);
+    check('surplus tile = income minus bills', /Monthly surplus.*\$381/.test(text(tile(/surplus|shortfall/))), text(tile(/surplus|shortfall/)));
+
+    // one chart, income up / bills down / balance line
     check('exactly one chart svg', d.querySelectorAll('svg').length === 1);
-    check('combined chart has income bars', d.querySelectorAll('#chart-main .bar').length > 30);
-    check('combined chart has cash line', !!d.querySelector('#chart-main polyline.line-plan'));
-    check('actual and projected bars both present', !!d.querySelector('#chart-main .bar.actual') && !!d.querySelector('#chart-main .bar.projected'));
-    check('no leftover second chart or Coming due section', !d.getElementById('chart-income') && !d.getElementById('upcoming'));
+    const zero = parseFloat(d.querySelector('#chart-main line.baseline').getAttribute('y1'));
+    const incomeBars = [...d.querySelectorAll('#chart-main .bar.income-actual, #chart-main .bar.income-proj')];
+    const expenseBars = [...d.querySelectorAll('#chart-main .bar.expense')];
+    check('income bars present, actual and projected', incomeBars.length > 30 && !!d.querySelector('.bar.income-actual') && !!d.querySelector('.bar.income-proj'), `${incomeBars.length} bars`);
+    check('bills-paid bars present (one per payment week)', expenseBars.length >= 40, `${expenseBars.length} bars`);
+    check('income bars sit above zero, bill bars below zero',
+      incomeBars.every((b) => b.getBBox().y + b.getBBox().height <= zero + 0.5) && expenseBars.every((b) => b.getBBox().y >= zero - 0.5));
+    check('locale balance line drawn', !!d.querySelector('#chart-main polyline.line-balance'));
+    const legend = text(d.querySelector('#chart-main .legend'));
+    check('legend: income, bills paid, locale balance, no district week',
+      legend.includes('Income (actual)') && legend.includes('Bills paid') && legend.includes('Locale balance') && !/district/i.test(legend), legend);
+    check('no district-week marks on the chart', !d.querySelector('#chart-main .district') && !/district week/i.test(text($('chart-note'))));
+    check('no leftover second chart or Coming due section', !$('chart-income') && !$('upcoming'));
 
     // levers panel is simplified
     const leversText = d.querySelector('.levers').textContent;
-    check('only participation and expense levers remain',
-      !!$('in-part') && !!$('in-cut') && !$('in-avg') && !$('in-help-amt') && !$('btn-add-delay') && !$('btn-add-extra'));
+    check('only participation and expense levers remain', !!$('in-part') && !!$('in-cut') && !$('in-avg') && !$('in-help-amt') && !$('btn-add-delay') && !$('btn-add-extra'));
     check('lever headings', leversText.includes('Increase participation') && leversText.includes('Reduce recurring') && !leversText.includes('Payment timing') && !leversText.includes('Help from district'));
     check('average per giver note says it is computed from history', $('avg-note').textContent.includes('Participation history'));
 
+    // expenses table: one row per occurrence + funding line
     const occ = (name) => [...d.querySelectorAll('#priority tr[data-name]')].filter((r) => r.dataset.name === name).length;
-    const html = () => d.querySelector('#priority').innerHTML;
+    const pri = () => d.querySelector('#priority').innerHTML;
     check('priority rows (10 monthly bills x 3 months)', d.querySelectorAll('#priority tr[data-name]').length >= 30);
     check('recurring expense shows one row per month (3-month default)', occ('Rent - resident worker') === 3, `x${occ('Rent - resident worker')}`);
-    check('all ten sample expenses listed', ['Rent - resident minister', 'Chapel insurance', 'Pastoral insurance', 'PG&E', 'Water - indoor', 'Water - outdoor', 'Garbage', 'Internet', 'Copier'].every((n) => occ(n) >= 3));
-    check('approved F-10 badges shown', html().includes('Approved'));
-
-    // The sample church covers every bill, so the funding line is drawn at the bottom with the leftover.
-    check('funding line is always drawn, at the bottom when everything is covered',
-      !!d.querySelector('#priority tr.line-row.ok') && !d.querySelector('#priority tr.line-row:not(.ok)') && html().includes('to spare'));
-    check('only covered rows when funds are enough', html().includes('✓ Covered') && !html().includes('▲ Not covered'));
+    check('all ten expenses listed', ['Rent - resident minister', 'Chapel insurance', 'Pastoral insurance', 'PG&E', 'Water - indoor', 'Water - outdoor', 'Garbage', 'Internet', 'Copier'].every((n) => occ(n) >= 3));
+    check('approved F-10 badges shown', pri().includes('Approved'));
+    check('funding line is drawn at the bottom when everything is covered',
+      !!d.querySelector('#priority tr.line-row.ok') && !d.querySelector('#priority tr.line-row:not(.ok)') && pri().includes('to spare'));
+    check('only covered rows when funds are enough', pri().includes('✓ Covered') && !pri().includes('▲ Not covered'));
 
     const sel = $('horizon');
     sel.value = '1'; fire(sel, 'change');
@@ -56,11 +83,9 @@ f.addEventListener('load', async () => {
     const twelve = occ('Rent - resident worker');
     check('horizon selector changes how many months are listed', one === 1 && twelve === 12, `1mo=${one} 12mo=${twelve}`);
 
-    // Make giving small enough that money runs out: the line moves up into the list.
     $('in-part').value = 20; fire($('in-part'));
     check('when funds run short the line moves up and rows below show Not covered',
-      !!d.querySelector('#priority tr.line-row:not(.ok)') && !d.querySelector('#priority tr.line-row.ok') && html().includes('▲ Not covered'));
-    // Everything above the line is covered; the first bill below it is not (cheaper ones further down can still fit).
+      !!d.querySelector('#priority tr.line-row:not(.ok)') && !d.querySelector('#priority tr.line-row.ok') && pri().includes('▲ Not covered'));
     let seenLine = false, aboveOk = true, firstBelow = null;
     for (const r of d.querySelectorAll('#priority tr')) {
       if (r.classList.contains('line-row')) { seenLine = true; continue; }
@@ -72,18 +97,17 @@ f.addEventListener('load', async () => {
     $('btn-reset').click();
     sel.value = '3'; fire(sel, 'change');
 
-    const before = kpi();
-    const beforeLabel = d.querySelector('#kpis .kpi .label').textContent;
-    check('sample starts with a small monthly surplus', beforeLabel.includes('surplus'), `${beforeLabel} ${before}`);
+    // levers
+    const before = text(tile(/surplus|shortfall/));
+    check('church starts with a small monthly surplus', before.includes('surplus'), before);
     $('in-part').value = 20; fire($('in-part'));
-    const after = kpi();
-    check('lowering participation flips surplus to shortfall', before !== after && d.querySelector('#kpis .kpi .label').textContent.includes('shortfall'), `${before} -> ${after}`);
+    const after = text(tile(/surplus|shortfall/));
+    check('lowering participation flips surplus to shortfall', before !== after && after.includes('shortfall'), `${before} -> ${after}`);
     check('baseline ghost line appears when levers change', !!d.querySelector('#chart-main .line-base'));
     $('btn-reset').click();
-    check('reset restores', kpi() === before);
-
+    check('reset restores', text(tile(/surplus|shortfall/)) === before);
     $('in-cut').value = 20; fire($('in-cut'));
-    check('expense cut changes KPI', kpi() !== before, kpi());
+    check('expense cut changes the monthly figures', text(tile(/Bills per month/)) !== bills, text(tile(/Bills per month/)));
     $('btn-reset').click();
 
     $('scenario').value = 'Push participation to 60%'; fire($('scenario'), 'change');
@@ -97,7 +121,6 @@ f.addEventListener('load', async () => {
     cb.checked = false; fire(cb, 'change');
     check('toggle off strikes row', !!d.querySelector('#priority tr.off'));
     $('btn-reset').click();
-    d.querySelector('#priority input[data-toggle="Rent - resident worker"]').checked = true;
 
     // drag reorder: move the last row onto the first
     const rows = () => [...d.querySelectorAll('#priority tr[data-name]')];
@@ -110,13 +133,12 @@ f.addEventListener('load', async () => {
     check('drag-reorder moves row to top', rows()[0].dataset.name === lastName, rows()[0].dataset.name);
     check('copy/undo buttons shown after reorder', !$('btn-copy').hidden && !$('btn-order-reset').hidden);
 
-    // sort by due date (replaces the old Coming due section)
+    // sort by due date
     const dueRadio = d.querySelector('input[name=sort][value=due]');
     dueRadio.checked = true; fire(dueRadio, 'change');
     const dues = rows().map((r) => r.children[4].textContent.replace('overdue', '').trim()).filter(Boolean);
     check('due-date sort: no funding line, rows not draggable', !d.querySelector('#priority tr.line-row') && !d.querySelector('#priority tr[draggable=true]'));
     check('due-date sort keeps ranks visible', rows().every((r) => /^\d+$/.test(r.children[1].textContent.trim())));
-    // "Dec 10" style labels must ascend, with at most one wrap from December into January
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const keyed = dues.map((s) => months.indexOf(s.slice(0, 3)) * 100 + Number(s.match(/\d+/)[0]));
     const wraps = keyed.filter((k, i) => i && k < keyed[i - 1]).length;
@@ -127,11 +149,20 @@ f.addEventListener('load', async () => {
     check('undo reorder restores', rows()[0].dataset.name === 'Rent - resident worker');
 
     d.querySelector('.tableview summary').click();
-    check('table view has income and cash columns', d.querySelectorAll('#table-main tr').length > 60 && d.querySelector('#table-main th.num'));
+    const head = text(d.querySelector('#table-main tr'));
+    check('table view has income, bills paid and locale balance columns', head.includes('Income') && head.includes('Bills paid') && head.includes('Locale balance') && d.querySelectorAll('#table-main tr').length > 60, head);
+
+    // phone width: no sideways scrolling
+    f.style.width = '390px';
+    await wait(300);
+    const de = d.documentElement;
+    const wide = [...d.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > de.clientWidth + 1 && !e.closest('.scroll')).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.id}:${Math.round(e.getBoundingClientRect().right)}`);
+    check('no horizontal overflow at 390px', de.scrollWidth <= de.clientWidth + 1, `scrollWidth=${de.scrollWidth} clientWidth=${de.clientWidth} wide=${wide.join(' ')}`);
     check('no uncaught errors', errs.length === 0, errs.join(';'));
   } catch (e) {
     check('smoke harness', false, e.stack || e.message);
   }
   document.getElementById('out').textContent = results.join('\n') + `\nSUMMARY ${results.filter((r) => r.startsWith('PASS')).length}/${results.length}`;
 });
+f.srcdoc = html;
 </script>

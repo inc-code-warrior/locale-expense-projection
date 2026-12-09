@@ -21,4 +21,4 @@ The projection code can still model these, so they can come back if wanted:
 - What-if new expense.
 
 ## Other
-- Payments tab: record what was actually paid, to show cash history and paid/unpaid status.
+- Payments tab: record what was actually paid, to show locale balance history and paid/unpaid status.

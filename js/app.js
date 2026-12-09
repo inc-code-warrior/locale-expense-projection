@@ -1,14 +1,13 @@
 import { CONFIG } from './config.js';
 import { initAuth, getToken, signOut, signedIn, signedInBefore } from './auth.js';
-import { fetchSheetValues, buildDataset, sampleDataset } from './data.js';
+import { fetchSheetValues, buildDataset } from './data.js';
 import {
   computeBaseline, simulate, emptyLevers, fundingLine, fundsThrough, f10Status, weeklyGross, localPctFor, defaultLocalPct,
   addDays, addMonths, diffDays, dayOfWeek, nextSundayOnOrAfter,
 } from './model.js';
-import { combinedChart, money, shortDate, longDate, esc } from './charts.js';
+import { balanceChart, money, shortDate, longDate, esc } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
-const demoMode = !CONFIG.GOOGLE_CLIENT_ID || !CONFIG.SHEET_ID || new URLSearchParams(location.search).has('demo');
 
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // local date, YYYY-MM-DD
 
@@ -16,6 +15,7 @@ const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
   scenario: '', compare: '', loadedAt: null, timer: null, sort: 'priority', expired: false,
   horizon: 3, // months of bills shown in the Expenses table
+  source: null, // optional loader that replaces Google (used by tests)
 };
 
 // ---------- loading ---------------------------------------------------------------
@@ -28,7 +28,7 @@ function setBanner(msg, err = false) {
 
 async function loadData() {
   state.today = todayStr();
-  if (demoMode) return sampleDataset(state.today);
+  if (state.source) return state.source();
   const fetchOnce = async (interactive) => buildDataset(await fetchSheetValues(CONFIG.SHEET_ID, await getToken({ interactive })));
   try {
     return await fetchOnce(false);
@@ -44,9 +44,8 @@ function applyData(ds) {
   state.asOf = ds.settings.asOf || state.today;
   state.loadedAt = new Date();
   const notes = [];
-  if (demoMode) notes.push('Showing <strong>sample data</strong>. To use your own sheet, follow the setup steps in README.md.');
   if (!state.baseline.weeksUsed) notes.push('No local giving history found in the Participation tab, so income is projected as $0.');
-  if (diffDays(state.today, state.asOf) > 14) notes.push(`Cash on hand is as of <strong>${esc(longDate(state.asOf))}</strong>. Update it in Settings for an accurate projection.`);
+  if (diffDays(state.today, state.asOf) > 14) notes.push(`Locale balance is as of <strong>${esc(longDate(state.asOf))}</strong>. Update it in Settings for an accurate projection.`);
   setBanner(notes.join('<br>'));
   $('app').hidden = false;
   buildStaticControls();
@@ -66,9 +65,7 @@ async function refresh(manual = false) {
 }
 
 function updateStatus() {
-  $('status').textContent = demoMode
-    ? 'Sample data'
-    : `Live from Google Sheets · updated ${state.loadedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  $('status').textContent = `Live from Google Sheets · updated ${state.loadedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 // ---------- levers <-> controls ---------------------------------------------------------
@@ -146,7 +143,7 @@ function wire() {
 // ---------- rendering -------------------------------------------------------------------
 
 const simInput = () => ({
-  expenses: state.ds.expenses, baseline: state.baseline, cashOnHand: state.ds.settings.cashOnHand,
+  expenses: state.ds.expenses, baseline: state.baseline, localeBalance: state.ds.settings.localeBalance,
   asOf: state.asOf, today: state.today, exceptions: state.ds.exceptions, districtHelp: state.ds.districtHelp,
 });
 
@@ -166,17 +163,23 @@ function render() {
 
 function renderKpis(sim) {
   const m = sim.metrics, b = state.baseline;
-  const inc = m.annualIncome / 12, exp = m.annualExpenses / 12;
-  const short = m.monthlyGap < 0;
+  const income = m.annualIncome / 12, help = m.annualDistrictHelp / 12, giving = income - help, bills = m.annualExpenses / 12;
+  const gap = m.monthlyGap, short = gap < 0;
   const p = state.levers.participationPct ?? b.participationPct;
   const lateItem = sim.items.filter((i) => i.due === m.firstLate && (i.paidOn ? i.paidOn > i.due : true))[0];
   const late = m.firstLate
     ? `<div class="kpi bad"><div class="label">First late bill (due date)</div><div class="value">▲ ${esc(shortDate(m.firstLate))}</div><div class="note">${esc(lateItem?.name || '')} · ${m.lateCount} ${m.lateCount === 1 ? 'bill' : 'bills'} late or unpaid in 12 months</div></div>`
     : `<div class="kpi ok"><div class="label">First late bill</div><div class="value">✓ None</div><div class="note">Every bill is paid on time for 12 months</div></div>`;
   $('kpis').innerHTML = `
+    <div class="kpi"><div class="label">Income per month</div>
+      <div class="value">${money(income)}</div>
+      <div class="note">${help > 0.5 ? `${money(giving)} giving + ${money(help)} district help` : 'Local giving'}</div></div>
+    <div class="kpi"><div class="label">Bills per month</div>
+      <div class="value">${money(bills)}</div>
+      <div class="note">${new Set(sim.items.map((i) => i.name)).size} expenses, averaged over 12 months</div></div>
     <div class="kpi ${short ? 'bad' : 'ok'}"><div class="label">${short ? 'Monthly shortfall' : 'Monthly surplus'}</div>
-      <div class="value">${short ? '▼' : '▲'} ${money(Math.abs(m.monthlyGap))}</div>
-      <div class="note">${money(inc)} local income vs ${money(exp)} bills</div></div>
+      <div class="value">${short ? '▼' : '▲'} ${money(Math.abs(gap))}</div>
+      <div class="note">Income minus bills</div></div>
     <div class="kpi"><div class="label">Break-even participation</div>
       <div class="value">${m.breakEvenPct == null ? '–' : m.breakEvenPct.toFixed(0) + '%'}</div>
       <div class="note">Now ${p.toFixed(0)}% at ${money(state.levers.avgPerGiver ?? b.avgPerGiver, 2)} per giver</div></div>
@@ -186,34 +189,36 @@ function renderKpis(sim) {
       <div class="note">${m.unpaidCount ? `${m.unpaidCount} bills (${money(m.unpaidAmount)}) unpaid by year end` : 'All bills paid within 12 months'}</div></div>`;
 }
 
-const weekNote = (pct) => (pct === 100 ? '' : pct === 0 ? 'District week: nothing spendable' : `Split week: ${pct}% local`);
+const splitNote = (pct) => (pct > 0 && pct < 100 ? `Split week: ${pct}% stays local` : '');
 
 function renderMain(sim, base) {
   const changed = levelChanged(state.levers);
-  const cashOf = (s) => new Map(s.weeks.filter((w) => dayOfWeek(w.date) === 0).map((w) => [w.date, w.cash]));
-  const cash = [{ key: 'plan', label: changed ? 'Cash on hand (your plan)' : 'Cash on hand (projected)', cls: 'line-plan', byDate: cashOf(sim) }];
-  if (changed) cash.push({ key: 'base', label: 'Cash on hand (sheet values)', cls: 'line-base', byDate: cashOf(base) });
+  const balanceOf = (r) => new Map(r.weeks.filter((w) => dayOfWeek(w.date) === 0).map((w) => [w.date, w.balance]));
+  const balance = [{ key: 'plan', label: changed ? 'Locale balance (your plan)' : 'Locale balance (projected)', cls: 'line-balance', byDate: balanceOf(sim) }];
+  if (changed) balance.push({ key: 'base', label: 'Locale balance (sheet values)', cls: 'line-base', byDate: balanceOf(base) });
 
-  // Projected slots are the Sundays the simulation steps through; history stops just before them.
-  const projDates = sim.weeks.filter((w) => dayOfWeek(w.date) === 0).map((w) => w.date);
+  // Projected columns are the Sundays the simulation steps through; history stops just before them.
+  // Weeks whose offering goes to district simply have no income bar: those funds are not tracked.
   const gross = weeklyGross(state.baseline, state.levers);
-  const proj = projDates.map((date) => {
-    const pct = localPctFor(date, state.ds.exceptions);
-    return { date, value: (gross * pct) / 100, districtWeek: pct === 0, note: weekNote(pct) };
+  const weeks = sim.weeks.filter((w) => dayOfWeek(w.date) === 0);
+  const proj = weeks.map((w) => {
+    const pct = localPctFor(w.date, state.ds.exceptions);
+    const local = (gross * pct) / 100;
+    return { date: w.date, income: w.income, local, help: Math.max(0, w.income - local), paid: w.paid, note: splitNote(pct) };
   });
-  const firstProj = projDates[0] || nextSundayOnOrAfter(state.asOf);
+  const firstProj = weeks[0]?.date || nextSundayOnOrAfter(state.asOf);
   const hist = [...state.ds.participation].sort((a, b) => (a.date < b.date ? -1 : 1))
     .filter((r) => r.date < firstProj).slice(-13).map((r) => {
       const pct = r.localPct ?? defaultLocalPct(r.date);
-      return { date: r.date, value: (r.total * pct) / 100, districtWeek: pct === 0, note: weekNote(pct) };
+      return { date: r.date, income: (r.total * pct) / 100, note: splitNote(pct) };
     });
 
   const marks = sim.metrics.firstLate ? [{ date: sim.metrics.firstLate, label: 'First late bill' }] : [];
-  combinedChart($('chart-main'), { hist, proj, cash, marks, asOf: state.asOf });
-  $('cash-note').textContent = `Bars are the local share of each Sunday's giving (2nd and 5th Sundays go to district; split weeks count at their Local %). The line is cash on hand, starting from ${money(state.ds.settings.cashOnHand)} on ${longDate(state.asOf)}: money arrives on local Sundays and bills leave on their due dates, in rank order, whenever cash covers them.`;
-  $('table-main').innerHTML = `<div class="scroll"><table class="data"><tr><th>Week of</th><th class="num">Local income</th><th class="num">Cash (${changed ? 'your plan' : 'projected'})</th>${changed ? '<th class="num">Cash (sheet values)</th>' : ''}</tr>` +
+  balanceChart($('chart-main'), { hist, proj, balance, marks, asOf: state.asOf });
+  $('chart-note').textContent = `Each week: income (bars up), bills paid (bars down), and the locale balance left after both (line), starting from ${money(state.ds.settings.localeBalance)} on ${longDate(state.asOf)}. Offerings that go to district are not counted, so those weeks show no income bar. Bills are paid in rank order whenever the balance covers them.`;
+  $('table-main').innerHTML = `<div class="scroll"><table class="data"><tr><th>Week ending</th><th class="num">Income</th><th class="num">Bills paid</th><th class="num">Locale balance${changed ? ' (your plan)' : ''}</th>${changed ? '<th class="num">Locale balance (sheet values)</th>' : ''}</tr>` +
     [...hist.map((h) => ({ ...h, kind: 'actual' })), ...proj.map((p) => ({ ...p, kind: 'projected' }))].map((r) =>
-      `<tr><td>${esc(longDate(r.date))}</td><td class="num">${money(r.value)} <span class="muted">${r.kind === 'actual' ? 'actual' : 'proj.'}</span></td><td class="num">${cash[0].byDate.has(r.date) ? money(cash[0].byDate.get(r.date)) : ''}</td>${changed ? `<td class="num">${cash[1].byDate.has(r.date) ? money(cash[1].byDate.get(r.date)) : ''}</td>` : ''}</tr>`).join('') +
+      `<tr><td>${esc(longDate(r.date))}</td><td class="num">${money(r.income)} <span class="muted">${r.kind === 'actual' ? 'actual' : 'proj.'}</span></td><td class="num">${r.kind === 'projected' ? money(r.paid) : ''}</td><td class="num">${balance[0].byDate.has(r.date) ? money(balance[0].byDate.get(r.date)) : ''}</td>${changed ? `<td class="num">${balance[1].byDate.has(r.date) ? money(balance[1].byDate.get(r.date)) : ''}</td>` : ''}</tr>`).join('') +
     '</table></div>';
 }
 
@@ -246,7 +251,7 @@ function renderExpenses(sim) {
   const L = state.levers;
   const byDue = state.sort === 'due';
   const through = addMonths(state.today, state.horizon);
-  const funds = fundsThrough(sim, state.ds.settings.cashOnHand, through);
+  const funds = fundsThrough(sim, state.ds.settings.localeBalance, through);
   const position = new Map(prioritySorted().map((e, i) => [e.name, i + 1]));
   const rankOf = (e) => L.rankOverride[e.name] ?? e.rank ?? 1e9;
 
@@ -260,7 +265,7 @@ function renderExpenses(sim) {
   const cmpDue = (a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : cmpPriority(a, b));
   entries.sort(byDue ? cmpDue : cmpPriority);
 
-  const fundsNote = `Bills due through ${longDate(through)}. Funds available over that time: ${money(funds)} (cash on hand plus local income and district help).`;
+  const fundsNote = `Bills due through ${longDate(through)}. Funds available over that time: ${money(funds)} (locale balance plus local giving and district help).`;
   const allCovered = entries.every((x) => x.kind !== 'occ' || x.r.covered);
   const billsTotal = entries.reduce((sum, x) => sum + (x.kind === 'occ' ? x.r.item.amount : 0), 0);
   const billCount = entries.filter((x) => x.kind === 'occ').length;
@@ -394,12 +399,22 @@ async function startSignIn() {
   }
 }
 
-async function main() {
+/**
+ * Start the app. Production calls this with no arguments (Google sign-in + your sheet).
+ * Tests pass { source } to supply data directly and skip Google entirely.
+ */
+export async function start({ source = null } = {}) {
+  state.source = source;
   wire();
   wirePriority();
-  if (demoMode) {
+  if (source) {
     $('btn-refresh').hidden = false;
     await refresh();
+    return;
+  }
+  if (!CONFIG.GOOGLE_CLIENT_ID || !CONFIG.SHEET_ID) {
+    $('status').textContent = 'Not set up yet.';
+    setBanner('Add your Google client ID and sheet ID to <code>js/config.js</code>. See README.md for the setup steps.', true);
     return;
   }
   try {
@@ -417,5 +432,3 @@ async function main() {
   $('status').textContent = 'Sign in with a Google account that has access to the sheet.';
   $('btn-signin').hidden = false;
 }
-
-main();

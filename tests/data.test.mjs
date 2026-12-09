@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toDate, toNum, parseExpenses, parseSettings, sampleDataset, normHeader } from '../js/data.js';
+import { toDate, toNum, parseExpenses, parseSettings, normHeader } from '../js/data.js';
+import { churchDataset } from '../scripts/church-data.mjs';
 import { computeBaseline, simulate, emptyLevers } from '../js/model.js';
 
 test('cell coercion handles Google serials, m/d/yyyy, ISO and $ strings', () => {
@@ -26,15 +27,17 @@ test('expenses parse by header name, in any column order', () => {
   );
 });
 
-test('settings parse cash, as-of date and baseline window', () => {
-  const s = parseSettings([['Setting', 'Value'], ['Cash on hand', '$6,500'], ['Cash as-of date', '2026-11-30'], ['Baseline window weeks', 13]]);
-  assert.deepEqual(s, { cashOnHand: 6500, asOf: '2026-11-30', baselineWeeks: 13 });
-  assert.equal(parseSettings([['Setting', 'Value'], ['Cash on hand', 1]]).baselineWeeks, 13);
+test('settings parse locale balance, as-of date and baseline window (new and old names)', () => {
+  const next = parseSettings([['Setting', 'Value'], ['Locale balance', '$6,500'], ['Balance as-of date', '2026-11-30'], ['Baseline window weeks', 13]]);
+  assert.deepEqual(next, { localeBalance: 6500, asOf: '2026-11-30', baselineWeeks: 13 });
+  // Sheets created before the rename used "Cash on hand" / "Cash as-of date"
+  const old = parseSettings([['Setting', 'Value'], ['Cash on hand', 4200], ['Cash as-of date', 46362]]);
+  assert.deepEqual(old, { localeBalance: 4200, asOf: '2026-12-06', baselineWeeks: 13 });
 });
 
-test('sample dataset matches the church: 10 monthly bills, $1,000 a local week, district rent help', () => {
+test('church data matches the church: 10 monthly bills, $1,000 a local week, district rent help', () => {
   const today = '2026-12-08';
-  const ds = sampleDataset(today);
+  const ds = churchDataset(today);
   assert.equal(ds.expenses.length, 10);
   assert.deepEqual(ds.expenses.map((e) => e.name), [
     'Rent - resident worker', 'Rent - resident minister', 'Chapel insurance', 'Pastoral insurance', 'PG&E',
@@ -51,7 +54,7 @@ test('sample dataset matches the church: 10 monthly bills, $1,000 a local week, 
   assert.deepEqual(ds.districtHelp.map((h) => [h.amount, h.type]), [[550, 'monthly'], [500, 'monthly']]);
   assert.ok(ds.districtHelp.every((h) => h.start > today && !h.end));
 
-  const input = { expenses: ds.expenses, baseline, cashOnHand: ds.settings.cashOnHand, asOf: today, today, exceptions: ds.exceptions };
+  const input = { expenses: ds.expenses, baseline, localeBalance: ds.settings.localeBalance, asOf: today, today, exceptions: ds.exceptions };
   const withHelp = simulate({ ...input, districtHelp: ds.districtHelp }, emptyLevers());
   const noHelp = simulate({ ...input, districtHelp: [] }, emptyLevers());
   assert.ok(Math.abs(withHelp.metrics.annualExpenses - monthly * 12) < 1, 'twelve months of bills');

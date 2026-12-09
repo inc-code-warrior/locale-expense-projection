@@ -64,7 +64,7 @@ const mk = (over = {}) => ({
   f10Approved: '2026-01-01', ...over,
 });
 const base = (expenses, cash = 0) => ({
-  expenses, baseline, cashOnHand: cash, asOf: '2026-11-29', today: '2026-11-29', exceptions: [],
+  expenses, baseline, localeBalance: cash, asOf: '2026-11-29', today: '2026-11-29', exceptions: [],
 });
 
 test('income lands only on local Sundays; 11-29 is a district 5th Sunday', () => {
@@ -176,4 +176,24 @@ test('fundsThrough adds cash and income that arrives by the date', () => {
   assert.equal(fundsThrough(sim, 500, '2026-12-13'), 1500);
   assert.equal(fundsThrough(sim, 500, '2026-12-20'), 2500);
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+});
+
+test('metrics split income into giving and district help, and a month is a twelfth of the year', () => {
+  const lev = { ...emptyLevers(), districtHelp: [{ amount: 500, type: 'monthly', start: '2026-12-01', end: null }] };
+  const e = mk({ frequency: 'monthly', estimatedAmount: 100, nextDue: '2026-12-02' });
+  const r = simulate(base([e], 0), lev, 52);
+  const m = r.metrics;
+  assert.ok(Math.abs(m.annualDistrictHelp - 500 * 12) < 1e-9, `help ${m.annualDistrictHelp}`);
+  assert.ok(m.annualIncome > m.annualDistrictHelp, 'giving is on top of the help');
+  assert.ok(Math.abs(m.monthlyGap - (m.annualIncome - m.annualExpenses) / 12) < 1e-9);
+});
+
+test('weekly rows report income, bills paid and the balance left after both', () => {
+  const e = mk({ estimatedAmount: 300, nextDue: '2026-12-02' }); // one bill, paid on Dec 2
+  const r = simulate(base([e], 500), emptyLevers(), 3);
+  const w = Object.fromEntries(r.weeks.map((x) => [x.date, x]));
+  assert.equal(w['2026-11-29'].income, 0);                 // district Sunday
+  assert.equal(w['2026-12-06'].paid, 300);                  // bill paid during the week ending Dec 6
+  assert.equal(w['2026-12-06'].income, 1000);
+  assert.equal(w['2026-12-06'].balance, 500 + 1000 - 300);  // after income and bills
 });

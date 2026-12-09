@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>shot</title>
+<!-- Renders the real app with the church's starting data, for screenshots:
+     chrome --headless=new --screenshot=out.png --window-size=1200,1600 --virtual-time-budget=6000 http://127.0.0.1:8765/tests/shot.html -->
+<script type="module">
+import { churchDataset } from '../scripts/church-data.mjs';
+const base = new URL('../', location.href).href;
+const html = (await (await fetch('../index.html')).text())
+  .replace('<head>', `<head><base href="${base}">`)
+  .replace('<script type="module" src="js/main.js"><\/script>',
+    `<script type="module">import { start } from './js/app.js'; start({ source: async () => window.__ds() });<\/script>`);
+const today = new Date().toLocaleDateString('en-CA');
+window.__ds = () => churchDataset(today);
+document.open(); document.write(html); document.close();
+</script>
