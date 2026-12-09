@@ -65,6 +65,14 @@
     <div class="panel-head">
       <h2>Expenses</h2>
       <div class="btns">
+        <label class="field inline">Show bills due in the
+          <select id="horizon" aria-label="How far ahead to show bills">
+            <option value="1">next month</option>
+            <option value="3" selected>next 3 months</option>
+            <option value="6">next 6 months</option>
+            <option value="12">next 12 months</option>
+          </select>
+        </label>
         <div class="seg" role="radiogroup" aria-label="Sort expenses">
           <label><input type="radio" name="sort" value="priority" checked> By priority</label>
           <label><input type="radio" name="sort" value="due"> By due date</label>
@@ -74,7 +82,7 @@
       </div>
     </div>
     <p class="hint" id="priority-hint"></p>
-    <div class="scroll"><table id="priority" class="data"></table></div>
+    <div class="scroll tall"><table id="priority" class="data"></table></div>
   </section>
 
   <section class="panel">

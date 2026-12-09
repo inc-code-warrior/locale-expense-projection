@@ -1,9 +1,9 @@
 import { CONFIG } from './config.js';
-import { initAuth, getToken, signOut, signedIn } from './auth.js';
+import { initAuth, getToken, signOut, signedIn, signedInBefore } from './auth.js';
 import { fetchSheetValues, buildDataset, sampleDataset } from './data.js';
 import {
-  computeBaseline, simulate, emptyLevers, waterfall, f10Status, weeklyGross, localPctFor, defaultLocalPct,
-  addDays, diffDays, dayOfWeek, nextSundayOnOrAfter, isRecurring,
+  computeBaseline, simulate, emptyLevers, fundingLine, fundsThrough, f10Status, weeklyGross, localPctFor, defaultLocalPct,
+  addDays, addMonths, diffDays, dayOfWeek, nextSundayOnOrAfter,
 } from './model.js';
 import { combinedChart, money, shortDate, longDate, esc } from './charts.js';
 
@@ -15,6 +15,7 @@ const todayStr = () => new Date().toLocaleDateString('en-CA'); // local date, YY
 const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
   scenario: '', compare: '', loadedAt: null, timer: null, sort: 'priority', expired: false,
+  horizon: 3, // months of bills shown in the Expenses table
 };
 
 // ---------- loading ---------------------------------------------------------------
@@ -39,7 +40,7 @@ async function loadData() {
 
 function applyData(ds) {
   state.ds = ds;
-  state.baseline = computeBaseline(ds.participation, ds.settings.baselineWeeks, ds.settings.averagePerGiver);
+  state.baseline = computeBaseline(ds.participation, ds.settings.baselineWeeks);
   state.asOf = ds.settings.asOf || state.today;
   state.loadedAt = new Date();
   const notes = [];
@@ -103,7 +104,7 @@ function outputs() {
   $('o-part').textContent = `${p.toFixed(1)}%${Math.abs(dp) < 0.05 ? '' : ` (${dp > 0 ? '+' : ''}${dp.toFixed(1)} pts)`}`;
   $('o-cut').textContent = `${L.expenseCutPct}%`;
   const avg = L.avgPerGiver ?? b.avgPerGiver;
-  $('avg-note').textContent = `Average gift per giver: ${money(avg, 2)} a week${L.avgPerGiver === null ? ' (change it in the Settings tab)' : ' (from the selected scenario)'}.`;
+  $('avg-note').textContent = `Average gift per giver: ${money(avg, 2)} a week${L.avgPerGiver === null ? ', from your Participation history' : ', from the selected scenario'}.`;
 }
 
 function readControls() {
@@ -124,6 +125,7 @@ function wire() {
     syncControls(); render();
   });
   $('compare').addEventListener('change', (e) => { state.compare = e.target.value; render(); });
+  $('horizon').addEventListener('change', (e) => { state.horizon = Number(e.target.value); render(); });
   $('btn-reset').addEventListener('click', () => { state.levers = emptyLevers(); state.scenario = ''; $('scenario').value = ''; syncControls(); render(); });
   document.querySelectorAll('input[name=sort]').forEach((r) =>
     r.addEventListener('change', () => { state.sort = document.querySelector('input[name=sort]:checked').value; render(); }));
@@ -243,48 +245,61 @@ const priorityOrder = () => prioritySorted().map((e) => e.name);
 function renderExpenses(sim) {
   const L = state.levers;
   const byDue = state.sort === 'due';
-  const monthlyIncome = sim.metrics.annualIncome / 12;
-  const wf = waterfall(state.ds.expenses, L, monthlyIncome);
-  const byName = new Map(wf.map((r) => [r.exp.name, r]));
-  const maxM = Math.max(...wf.map((r) => r.cumulative), monthlyIncome, 1);
-  const firstItem = (name) => sim.items.filter((i) => i.name === name).sort((a, b) => (a.due < b.due ? -1 : 1))[0];
+  const through = addMonths(state.today, state.horizon);
+  const funds = fundsThrough(sim, state.ds.settings.cashOnHand, through);
   const position = new Map(prioritySorted().map((e, i) => [e.name, i + 1]));
-  const list = byDue
-    ? state.ds.expenses.slice().sort((a, b) => (a.nextDue || '9999') < (b.nextDue || '9999') ? -1 : (a.nextDue || '9999') > (b.nextDue || '9999') ? 1 : position.get(a.name) - position.get(b.name))
-    : prioritySorted();
+  const rankOf = (e) => L.rankOverride[e.name] ?? e.rank ?? 1e9;
 
+  // One row per bill occurrence due in the window, plus a struck-through row for each switched-off
+  // expense so it can be switched back on.
+  const entries = fundingLine(sim.items, funds, through).map((r) => ({ kind: 'occ', name: r.item.name, rank: r.item.rank, due: r.item.due, r }));
+  for (const e of state.ds.expenses.filter((x) => L.disabled.includes(x.name))) {
+    entries.push({ kind: 'off', name: e.name, rank: rankOf(e), due: e.nextDue || '9999', e });
+  }
+  const cmpPriority = (a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
+  const cmpDue = (a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : cmpPriority(a, b));
+  entries.sort(byDue ? cmpDue : cmpPriority);
+
+  const fundsNote = `Bills due through ${longDate(through)}. Funds available over that time: ${money(funds)} (cash on hand plus local income and district help).`;
+  const meaning = '"Funds" checks whether the total money through that date reaches the bill. "Projected payment" is the week-by-week timing, which can be later because income arrives one Sunday at a time.';
   $('priority-hint').textContent = byDue
-    ? 'Sorted by next due date. Each expense shows its next occurrence and when the projection pays it.'
-    : 'Drag rows to try a different order. Ranks in the sheet are not changed; use Copy ranks to paste a new order back. Bars show monthly cost against average monthly local income.';
+    ? `Sorted by due date. ${fundsNote} ${meaning}`
+    : `Drag rows to try a different order (ranks in the sheet are not changed; use Copy ranks to paste a new order back). The funding line is where ${money(funds)} runs out. ${fundsNote.replace(/ Funds available.*$/, '')} ${meaning}`;
 
-  let lineDone = false;
+  const seen = new Set();
   let rows = '';
-  for (const e of list) {
-    const r = byName.get(e.name);
-    const off = L.disabled.includes(e.name);
-    if (!byDue && r && !r.funded && !lineDone) {
-      lineDone = true;
-      rows += `<tr class="line-row"><td colspan="11"><span>▼ Funding line: average local income covers about ${money(monthlyIncome)} a month. Bills below are not covered.</span></td></tr>`;
+  for (const en of entries) {
+    const first = !seen.has(en.name);
+    seen.add(en.name);
+    const off = en.kind === 'off';
+    const e = off ? en.e : en.r.item.exp;
+    if (!byDue && en.kind === 'occ' && en.r.lineBefore) {
+      rows += `<tr class="line-row"><td colspan="10"><span>▼ Funding line: ${money(funds)} through ${esc(shortDate(through))} is used up here. Bills below are not covered (a cheaper one further down can still fit).</span></td></tr>`;
     }
-    const it = firstItem(e.name);
-    const overdue = e.nextDue && e.nextDue < state.today;
-    rows += `<tr class="${byDue ? '' : 'drag'} ${off ? 'off' : ''}" ${byDue ? '' : 'draggable="true"'} data-name="${esc(e.name)}">
-      <td class="handle" aria-hidden="true">${byDue ? '' : '⠿'}</td>
-      <td class="num">${position.get(e.name)}</td>
-      <td><input type="checkbox" data-toggle="${esc(e.name)}" ${off ? '' : 'checked'} aria-label="Include ${esc(e.name)}"></td>
-      <td>${esc(e.name)}${e.required ? '' : ' <span class="muted">(optional)</span>'}</td>
-      <td class="num">${money(e.estimatedAmount)}</td>
-      <td>${esc(e.frequency)}</td>
-      <td class="num">${r ? (isRecurring(e) ? money(r.monthly) + '/mo' : 'one-time') : ''}</td>
-      <td>${r ? `<span class="costbar ${r.funded ? '' : 'unfunded'}" style="width:${Math.max(2, (r.monthly / maxM) * 120)}px" title="${r.funded ? 'Covered by average income' : 'Not covered'}"></span>` : ''}</td>
-      <td>${e.nextDue ? esc(shortDate(e.nextDue)) : ''}${overdue ? ' <span class="late">overdue</span>' : ''}</td>
+    const it = off ? null : en.r.item;
+    const overdue = en.due < state.today && en.due !== '9999';
+    const coverage = off ? '' : en.r.covered
+      ? '<span class="ontime">✓ Covered</span>'
+      : '<span class="late">▲ Not covered</span>';
+    rows += `<tr class="${byDue ? '' : 'drag'} ${off ? 'off' : ''} ${first ? '' : 'repeat'}" ${byDue ? '' : 'draggable="true"'} data-name="${esc(en.name)}">
+      <td class="handle" aria-hidden="true">${byDue || !first ? '' : '⠿'}</td>
+      <td class="num">${position.get(en.name)}</td>
+      <td>${first ? `<input type="checkbox" data-toggle="${esc(en.name)}" ${off ? '' : 'checked'} aria-label="Include ${esc(en.name)}">` : ''}</td>
+      <td>${esc(en.name)}${e.required ? '' : ' <span class="muted">(optional)</span>'}${isRecurringLabel(e)}</td>
+      <td>${en.due !== '9999' ? esc(shortDate(en.due)) : ''}${overdue ? ' <span class="late">overdue</span>' : ''}</td>
+      <td class="num">${it ? money(it.amount) : money(e.estimatedAmount)}</td>
+      <td class="num">${off ? '' : money(en.r.claimed)}</td>
+      <td>${coverage}</td>
       <td>${f10Badge(e)}</td>
       <td>${off ? '' : payText(it)}</td></tr>`;
   }
-  $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th class="num">Amount</th><th>Frequency</th><th class="num">Monthly</th><th>Cost</th><th>Next due</th><th>F-10</th><th>Projected payment</th></tr>` + rows;
+  if (!rows) rows = '<tr><td colspan="10" class="muted">No bills due in this window.</td></tr>';
+  $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th>Due</th><th class="num">Amount</th><th class="num">Running total</th><th>Funds</th><th>F-10</th><th>Projected payment</th></tr>` + rows;
   const reordered = Object.keys(L.rankOverride).length > 0;
   $('btn-copy').hidden = $('btn-order-reset').hidden = !reordered;
 }
+
+const isRecurringLabel = (e) => (e.frequency && e.frequency !== 'one-time' ? ` <span class="muted">· ${esc(e.frequency)}</span>` : '');
 
 function renderCompare(input) {
   const cols = [{ name: 'Sheet values', levers: emptyLevers() }, { name: 'Your levers', levers: state.levers }];
@@ -354,14 +369,19 @@ function sessionExpired() {
   $('btn-signin').hidden = false;
 }
 
+/** Show the signed-in controls, load the data and start the periodic refresh. */
+async function enterApp() {
+  state.expired = false;
+  $('btn-signin').hidden = true; $('btn-signout').hidden = $('btn-refresh').hidden = false;
+  await refresh();
+  clearInterval(state.timer);
+  state.timer = setInterval(tick, CONFIG.REFRESH_SECONDS * 1000);
+}
+
 async function startSignIn() {
   try {
     await getToken({ interactive: true });
-    state.expired = false;
-    $('btn-signin').hidden = true; $('btn-signout').hidden = $('btn-refresh').hidden = false;
-    await refresh();
-    clearInterval(state.timer);
-    state.timer = setInterval(tick, CONFIG.REFRESH_SECONDS * 1000);
+    await enterApp();
   } catch (e) {
     setBanner(esc(e.message || 'Sign-in failed'), true);
   }
@@ -377,11 +397,18 @@ async function main() {
   }
   try {
     await initAuth(CONFIG.GOOGLE_CLIENT_ID);
-    $('status').textContent = 'Sign in with a Google account that has access to the sheet.';
-    $('btn-signin').hidden = false;
   } catch (e) {
     setBanner(esc(e.message), true);
+    return;
   }
+  // A refresh should not ask for a login: reuse the saved token, or try one quiet renewal.
+  if (signedIn()) return enterApp();
+  if (signedInBefore()) {
+    $('status').textContent = 'Signing in…';
+    try { await getToken({ interactive: false }); return enterApp(); } catch { /* needs a click */ }
+  }
+  $('status').textContent = 'Sign in with a Google account that has access to the sheet.';
+  $('btn-signin').hidden = false;
 }
 
 main();

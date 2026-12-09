@@ -35,10 +35,22 @@ f.addEventListener('load', async () => {
     check('only participation and expense levers remain',
       !!$('in-part') && !!$('in-cut') && !$('in-avg') && !$('in-help-amt') && !$('btn-add-delay') && !$('btn-add-extra'));
     check('lever headings', leversText.includes('Increase participation') && leversText.includes('Reduce recurring') && !leversText.includes('Payment timing') && !leversText.includes('district'));
-    check('average per giver note points at Settings', $('avg-note').textContent.includes('Settings'));
+    check('average per giver note says it is computed from history', $('avg-note').textContent.includes('Participation history'));
 
-    check('priority rows', d.querySelectorAll('#priority tr[data-name]').length >= 10);
+    const occ = (name) => [...d.querySelectorAll('#priority tr[data-name]')].filter((r) => r.dataset.name === name).length;
+    check('priority rows', d.querySelectorAll('#priority tr[data-name]').length >= 30);
+    check('recurring expense shows one row per month (3-month default)', occ('Facility lease') === 3, `Facility lease x${occ('Facility lease')}`);
+    check('one-time expense shows once', occ('Sound system repair') === 1);
     check('funding line shown', !!d.querySelector('#priority tr.line-row'));
+    check('covered and not-covered rows both shown', d.querySelector('#priority').innerHTML.includes('✓ Covered') && d.querySelector('#priority').innerHTML.includes('▲ Not covered'));
+    const sel = $('horizon');
+    sel.value = '1'; fire(sel, 'change');
+    const one = occ('Facility lease');
+    sel.value = '12'; fire(sel, 'change');
+    const twelve = occ('Facility lease');
+    check('horizon selector changes how many months are listed', one === 1 && twelve === 12, `1mo=${one} 12mo=${twelve}`);
+    check('funding line still present at 12 months', !!d.querySelector('#priority tr.line-row'));
+    sel.value = '3'; fire(sel, 'change');
     check('owed badge for reimbursement', d.querySelector('#priority').innerHTML.includes('owed to Member A'));
     check('pending F-10 badge', d.querySelector('#priority').innerHTML.includes('Pending'));
 
@@ -81,7 +93,7 @@ f.addEventListener('load', async () => {
     // sort by due date (replaces the old Coming due section)
     const dueRadio = d.querySelector('input[name=sort][value=due]');
     dueRadio.checked = true; fire(dueRadio, 'change');
-    const dues = rows().map((r) => r.children[8].textContent.trim()).filter(Boolean);
+    const dues = rows().map((r) => r.children[4].textContent.replace('overdue', '').trim()).filter(Boolean);
     check('due-date sort: no funding line, rows not draggable', !d.querySelector('#priority tr.line-row') && !d.querySelector('#priority tr[draggable=true]'));
     check('due-date sort keeps ranks visible', rows().every((r) => /^\d+$/.test(r.children[1].textContent.trim())));
     // "Dec 10" style labels must ascend, with at most one wrap from December into January

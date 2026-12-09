@@ -88,7 +88,6 @@ export function parseSettings(values) {
     // normHeader drops hyphens, so "Cash as-of date" arrives as cash_asof_date; accept both spellings.
     asOf: toDate(kv.cash_asof_date ?? kv.cash_as_of_date) || null,
     baselineWeeks: toNum(kv.baseline_window_weeks, 13),
-    averagePerGiver: toNum(kv.average_per_giver), // optional; blank = compute from Participation
   };
 }
 
@@ -215,10 +214,9 @@ export function sampleValues(today) {
     [14, 'Fellowship hall carpet cleaning', 650, 'one-time', d(40), 'Facility', 'optional', '', '', '', '', '', '', '', '', 'No F-10 yet'],
   ];
   const settings = [H.Settings,
-    ['Cash on hand', 6500],
+    ['Cash on hand', 2500],
     ['Cash as-of date', today],
     ['Baseline window weeks', 13],
-    ['Average per giver', 29],
   ];
   const exceptions = [H.Exceptions, [d(100), 50, 'Example: district revival week splits the offering']];
   const district = [H.DistrictHelp, [d(60), 1000, 'one-time', '', 'Example: promised district grant (delete this row if not real)']];

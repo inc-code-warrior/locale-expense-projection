@@ -15,7 +15,7 @@ Open questions for later: who is allowed to save (editors only?); what happens i
 
 ## Levers removed from the screen but still supported by the model
 The projection code can still model these, so they can come back if wanted:
-- Average per giver slider (now a value in the Settings tab).
+- Average per giver slider (average per giver is now always computed from Participation history).
 - Help from district as a lever (committed district help still comes from the DistrictHelp tab, and scenarios can still carry it).
 - Payment timing (delay a bill N days).
 - What-if new expense.

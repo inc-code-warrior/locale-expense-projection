@@ -26,10 +26,10 @@ test('expenses parse by header name, in any column order', () => {
   );
 });
 
-test('settings parse cash, as-of date, window and optional average per giver', () => {
-  const s = parseSettings([['Setting', 'Value'], ['Cash on hand', '$6,500'], ['Cash as-of date', '2026-11-30'], ['Baseline window weeks', 13], ['Average per giver', 29]]);
-  assert.deepEqual(s, { cashOnHand: 6500, asOf: '2026-11-30', baselineWeeks: 13, averagePerGiver: 29 });
-  assert.equal(parseSettings([['Setting', 'Value'], ['Cash on hand', 1]]).averagePerGiver, null);
+test('settings parse cash, as-of date and baseline window', () => {
+  const s = parseSettings([['Setting', 'Value'], ['Cash on hand', '$6,500'], ['Cash as-of date', '2026-11-30'], ['Baseline window weeks', 13]]);
+  assert.deepEqual(s, { cashOnHand: 6500, asOf: '2026-11-30', baselineWeeks: 13 });
+  assert.equal(parseSettings([['Setting', 'Value'], ['Cash on hand', 1]]).baselineWeeks, 13);
 });
 
 test('sample dataset builds a valid, deficit-showing projection', () => {
