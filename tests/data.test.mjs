@@ -27,20 +27,28 @@ test('expenses parse by header name, in any column order', () => {
   );
 });
 
-test('F-10 paid by: CFO is tracked only; Locale or blank is the locale fund; a person is owed back', () => {
-  const head = ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'F-10 paid by', 'F-10 submitted'];
+test('Paid from CFO keeps an expense out of the projection list but still parses its F-10 columns', () => {
+  const head = ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'Paid from', 'F-10 submitted'];
   const ds = buildDataset({
-    Expenses: [head, [1, 'Rent', 1000, 'monthly', 46388, 'Locale', ''], [4, 'Sound system', 300, 'one-time', 46388, 'Maynard', ''], [2, 'Retreat', 900, 'one-time', 46400, 'CFO', 46380], [3, 'Copier', 100, 'monthly', 46390, '', '']],
+    Expenses: [head, [1, 'Rent', 1000, 'monthly', 46388, 'locale', ''], [2, 'Retreat', 900, 'one-time', 46400, 'CFO', 46380], [3, 'Copier', 100, 'monthly', 46390, '', '']],
     Participation: [], Settings: [], Exceptions: [], DistrictHelp: [], Scenarios: [],
   });
-  assert.deepEqual(ds.expenses.map((e) => e.name), ['Rent', 'Sound system', 'Copier']); // blank means locale
-  assert.equal(ds.expenses[0].f10PaidBy, '', 'Locale is a fund, nobody is owed');
-  assert.equal(ds.expenses[1].f10PaidBy, 'Maynard', 'a person who fronted the money is owed back');
-  assert.equal(ds.expenses[2].f10PaidBy, '');
+  assert.deepEqual(ds.expenses.map((e) => e.name), ['Rent', 'Copier']); // blank means locale
   assert.equal(ds.cfoExpenses.length, 1);
   assert.equal(ds.cfoExpenses[0].name, 'Retreat');
   assert.equal(ds.cfoExpenses[0].f10Submitted, '2026-12-24');
   assert.equal('category' in ds.expenses[0], false);
+});
+
+test('F-10 paid by also works: CFO is tracked only, Locale or blank is the locale fund, a person is owed back', () => {
+  const head = ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'F-10 paid by'];
+  const ds = buildDataset({
+    Expenses: [head, [1, 'Rent', 1000, 'monthly', 46388, 'Locale'], [2, 'Retreat', 900, 'one-time', 46400, 'CFO'], [3, 'Sound', 300, 'one-time', 46388, 'Maynard'], [4, 'Copier', 100, 'monthly', 46390, '']],
+    Participation: [], Settings: [], Exceptions: [], DistrictHelp: [], Scenarios: [],
+  });
+  assert.deepEqual(ds.expenses.map((e) => e.name), ['Rent', 'Sound', 'Copier']);
+  assert.deepEqual(ds.cfoExpenses.map((e) => e.name), ['Retreat']);
+  assert.deepEqual(ds.expenses.map((e) => e.f10PaidBy), ['', 'Maynard', '']);
 });
 
 test('settings parse locale balance, as-of date and baseline window (new and old names)', () => {

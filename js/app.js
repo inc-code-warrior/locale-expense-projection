@@ -13,7 +13,7 @@ const todayStr = () => new Date().toLocaleDateString('en-CA'); // local date, YY
 
 const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
-  scenario: '', compare: '', loadedAt: null, timer: null, sort: 'due', expired: false,
+  scenario: '', compare: '', loadedAt: null, timer: null, sort: 'priority', expired: false,
   horizon: 3, // months of bills shown in the Expenses table
   source: null, // optional loader that replaces Google (used by tests)
 };

@@ -54,7 +54,8 @@ export function parseExpenses(values) {
       estimatedAmount: toNum(r.estimated_amount, 0),
       frequency: normFreq(r.frequency),
       nextDue: toDate(r.next_due_date),
-      paidFrom: str(r.f10_paid_by).toLowerCase() === 'cfo' ? 'cfo' : 'locale', // CFO-fund F-10s are tracked only
+      // CFO-fund F-10s are tracked only. Either column can say so: "Paid from" = CFO, or "F-10 paid by" = CFO.
+      paidFrom: [r.paid_from, r.f10_paid_by].some((v) => str(v).toLowerCase() === 'cfo') ? 'cfo' : 'locale',
       required: /^req/i.test(str(r.required_or_optional)) || /^y/i.test(str(r.required_or_optional)),
       f10Submitted: toDate(r.f10_submitted),
       f10Approved: toDate(r.f10_approved_date),

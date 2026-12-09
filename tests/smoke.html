@@ -20,7 +20,7 @@ window.__fixture = () => {
   const v = churchValues(today);
   const cols = HEADERS.Expenses, row = cols.map(() => '');
   Object.assign(row, { [cols.indexOf('Name')]: 'Youth retreat (CFO)', [cols.indexOf('Estimated amount')]: 900, [cols.indexOf('Frequency')]: 'one-time',
-    [cols.indexOf('Next due date')]: today.slice(0, 8) + '28', [cols.indexOf('F-10 paid by')]: 'CFO', [cols.indexOf('F-10 submitted')]: today });
+    [cols.indexOf('Next due date')]: today.slice(0, 8) + '28', [cols.indexOf('Paid from')]: 'CFO', [cols.indexOf('F-10 submitted')]: today });
   v.Expenses.push(row);
   return buildDataset(v);
 };
@@ -42,12 +42,10 @@ f.addEventListener('load', async () => {
     const text = (el) => el.textContent.replace(/\s+/g, ' ').trim();
 
     check('app visible', !$('app').hidden);
-    check('Expenses default to By due date (no funding line, due radio selected)', d.querySelector('input[name=sort][value=due]').checked && !d.querySelector('#priority tr.line-row'));
+    check('Expenses default to By priority (funding line shown, priority radio selected)', d.querySelector('input[name=sort][value=priority]').checked && !!d.querySelector('#priority tr.line-row'));
     const cfoText = text($('cfo-panel'));
     check('CFO-fund F-10 is listed in its own table with its F-10 status', !$('cfo-panel').hidden && cfoText.includes('Youth retreat (CFO)') && /Submitted|Pending/.test(cfoText), cfoText.slice(0, 120));
     check('CFO expense is not in the projection list or totals', !d.querySelector('#priority').textContent.includes('Youth retreat') && text(tile(/Bills per month/)).includes('$3,669'));
-    const prioRadio0 = d.querySelector('input[name=sort][value=priority]');
-    prioRadio0.checked = true; fire(prioRadio0, 'change');
     check('no demo banner or sample-data wording', !d.body.textContent.includes('sample data') && !d.body.textContent.includes('Sample data'));
     check('app says "Locale balance", never "Cash on hand"', d.body.textContent.includes('Locale balance') && !d.body.textContent.includes('Cash on hand'));
 
