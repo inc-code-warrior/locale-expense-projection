@@ -57,7 +57,7 @@ RULES = {
         "Frequency": ("list", FREQS),
         "Next due date": ("date",),
         "Required or optional": ("list", ["required", "optional"]),
-        "Paid from": ("list", ["locale", "CFO"]),
+        "F-10 paid by": ("list", ["Maynard", "Locale", "CFO"]),
         "F-10 submitted": ("date",),
         "F-10 approved date": ("date",),
         "F-10 reimbursed date": ("date",),

@@ -4,7 +4,7 @@ import { addDays, fmt, parseDate } from '../js/model.js';
 import { buildDataset } from '../js/data.js';
 
 export const HEADERS = {
-  Expenses: ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'Required or optional', 'Paid from',
+  Expenses: ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'Required or optional',
     'F-10 submitted', 'F-10 approved date', 'F-10 paid by', 'F-10 reimbursed date',
     'Late fee type', 'Late fee amount', 'Late fee grace days', 'Late fee repeats monthly', 'Notes'],
   Participation: ['Sunday date', 'Total given', 'Givers', 'Total members', 'Local %'],
@@ -40,7 +40,7 @@ export function churchValues(today) {
 
   const OLD = d(-300); // standing F-10 approvals from earlier in the year
   const bill = (rank, name, amount, dom, required, note = '') =>
-    [rank, name, amount, 'monthly', nextDay(dom), required, 'locale', '', OLD, '', '', '', '', '', '', note];
+    [rank, name, amount, 'monthly', nextDay(dom), required, '', OLD, '', '', '', '', '', '', note];
   const expenses = [HEADERS.Expenses,
     bill(1, 'Rent - resident worker', 1100, 1, 'required', 'District helps with $550'),
     bill(2, 'Rent - resident minister', 1000, 1, 'required', 'District helps with $500'),

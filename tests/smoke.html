@@ -20,7 +20,7 @@ window.__fixture = () => {
   const v = churchValues(today);
   const cols = HEADERS.Expenses, row = cols.map(() => '');
   Object.assign(row, { [cols.indexOf('Name')]: 'Youth retreat (CFO)', [cols.indexOf('Estimated amount')]: 900, [cols.indexOf('Frequency')]: 'one-time',
-    [cols.indexOf('Next due date')]: today.slice(0, 8) + '28', [cols.indexOf('Paid from')]: 'CFO', [cols.indexOf('F-10 submitted')]: today });
+    [cols.indexOf('Next due date')]: today.slice(0, 8) + '28', [cols.indexOf('F-10 paid by')]: 'CFO', [cols.indexOf('F-10 submitted')]: today });
   v.Expenses.push(row);
   return buildDataset(v);
 };

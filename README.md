@@ -16,7 +16,7 @@ The app reads your own Google Sheet; there is no demo mode. Starting data for th
 1. In Google Sheets, create a new spreadsheet in a church-owned Google account.
 2. Add six tabs named exactly: `Expenses`, `Participation`, `Settings`, `Exceptions`, `DistrictHelp`, `Scenarios`.
 3. Either use **File > Import > Upload** with `template/locale-expense-projection.xlsx` and choose "Replace spreadsheet" (creates all six tabs at once), or import each `template/<Tab>.csv` into its tab with "Replace current sheet". Regenerate with `node scripts/make-template.mjs` then `python3 scripts/make_xlsx.py`.
-   The workbook has **dropdowns** for Frequency, Required or optional, Paid from, Late fee type, Late fee repeats monthly and District help Type, **date validation** on every date column (Sheets shows a date picker when you double-click a date cell), and number limits on amounts and percentages, so a typo cannot break the app.
+   The workbook has **dropdowns** for Frequency, Required or optional, F-10 paid by, Late fee type, Late fee repeats monthly and District help Type, **date validation** on every date column (Sheets shows a date picker when you double-click a date cell), and number limits on amounts and percentages, so a typo cannot break the app.
 4. Replace the placeholder values with your real data (the $1,000-a-week Participation history and the $500 locale balance are placeholders). Enter percentages and dates as plain numbers and dates (for example `50`, not `50%`).
 5. Share the sheet with each person who should see it (Viewer is enough).
 
@@ -48,9 +48,8 @@ Push the repo to GitHub, then **Settings > Pages > Deploy from a branch > main /
 | Frequency | weekly, biweekly, monthly, quarterly, semiannual, annual, one-time |
 | Next due date | After a bill is paid, advance this to the next due date. |
 | Required or optional | Label only. Optional bills show "(optional)" in the table. |
-| Paid from | `locale` (or blank) = paid from the locale fund and counted everywhere. `CFO` = paid from the separate CFO fund: the app lists it in its own "Paid from the CFO fund" table with its F-10 status, and **leaves it out** of the locale balance, chart, monthly totals, funding line and priority list. |
 | F-10 submitted / approved date | An approved date is a **standing approval**: reused every period, no waiting. With only a submitted date, payment is held until submitted + 14 days. With neither, the app assumes you submit today (earliest possible approval: today + 14 days) and flags "At risk" once due date minus 14 days has passed. |
-| F-10 paid by / reimbursed date | Paid by filled and reimbursed blank = the church still owes that person. A one-time expense with a reimbursed date is treated as finished. |
+| F-10 paid by / reimbursed date | Dropdown: `Locale` (or blank) = paid from the locale fund, counted everywhere. `CFO` = paid from the separate CFO fund: the app lists it in its own "Paid from the CFO fund" table with its F-10 status and **leaves it out** of the locale balance, chart, monthly totals, funding line and priority list. A person's name (for example `Maynard`) with reimbursed date blank = the church still owes that person. A one-time expense with a reimbursed date is treated as finished. |
 | Late fee type / amount / grace days / repeats monthly | `flat` (dollars) or `percent`. A fee applies once the payment is later than due date + grace days, and repeats every 30 days if "repeats monthly" is yes. |
 
 **Participation** (one row per Sunday): Sunday date, Total given, Givers, Total members, Local %. Leave Local % blank to use the default (2nd and 5th Sundays = 0, others 100); enter e.g. `50` for a split week. Participation % and average per giver are computed by the app.
