@@ -183,47 +183,53 @@ const H = {
 
 export function sampleValues(today) {
   const d = (n) => addDays(today, n);
+  // Next calendar date on or after today that falls on the given day of the month.
+  const nextDay = (dom) => {
+    const t = parseDate(today);
+    const thisMonth = fmt(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), dom)));
+    return thisMonth >= today ? thisMonth : fmt(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, dom)));
+  };
   const lastSunday = addDays(today, -((parseDate(today).getUTCDay() + 7) % 7 || 7));
   const defaultPct = (s) => {
     const nth = Math.floor((parseDate(s).getUTCDate() - 1) / 7) + 1;
     return nth === 2 || nth === 5 ? 0 : 100;
   };
+  // Giving: $1,000 every Sunday, so the weekly local baseline is exactly $1,000. Givers vary a little.
   const splitWeek = addDays(lastSunday, -7 * 9);
   const part = [H.Participation];
   for (let i = 25; i >= 0; i--) {
     const date = addDays(lastSunday, -7 * i);
-    const givers = Math.round(58 + 4 * Math.sin(i * 1.7) + (i % 5 === 0 ? 3 : 0));
-    const avg = 29 + 3 * Math.cos(i * 0.9);
-    const local = date === splitWeek ? 50 : defaultPct(date);
-    part.push([date, Math.round(givers * avg), givers, 120, local]);
+    const givers = Math.round(60 + 4 * Math.sin(i * 1.7));
+    part.push([date, 1000, givers, 120, date === splitWeek ? 50 : defaultPct(date)]);
   }
+  const OLD = d(-300); // standing F-10 approvals from earlier in the year
   const exp = [H.Expenses,
-    [1, 'Facility lease', 2400, 'monthly', d(2), 'Facility', 'required', '', d(-300), '', '', 'flat', 75, 5, 'yes', ''],
-    [2, 'Liability insurance', 1450, 'quarterly', d(19), 'Insurance', 'required', '', d(-300), '', '', 'flat', 100, 10, 'no', 'Premium due quarterly'],
-    [3, 'Payroll taxes', 1100, 'monthly', d(11), 'Staff', 'required', '', d(-300), '', '', 'percent', 5, 0, 'yes', ''],
-    [4, 'Electric', 380, 'monthly', d(9), 'Utilities', 'required', '', d(-300), '', '', 'flat', 25, 3, 'no', 'Varies with season; update estimate'],
-    [5, 'Heating gas', 260, 'monthly', d(15), 'Utilities', 'required', '', d(-300), '', '', 'flat', 20, 3, 'no', ''],
-    [6, 'Water and sewer', 95, 'monthly', d(21), 'Utilities', 'required', '', d(-300), '', '', '', '', '', '', ''],
-    [7, 'Janitorial service', 400, 'monthly', d(5), 'Facility', 'optional', '', d(-200), '', '', '', '', '', '', ''],
-    [8, 'Reimburse youth supplies', 240, 'one-time', d(7), 'Ministry support', 'required', d(-30), d(-14), 'Member A', '', '', '', '', '', 'Receipts on file'],
-    [9, 'Internet and phone', 160, 'monthly', d(13), 'Utilities', 'optional', '', d(-300), '', '', '', '', '', '', ''],
-    [10, 'Copier lease', 210, 'monthly', d(24), 'Office', 'optional', '', d(-300), '', '', '', '', '', '', ''],
-    [11, 'Sound system repair', 1800, 'one-time', d(30), 'Facility', 'optional', d(-5), '', '', '', '', '', '', '', 'F-10 pending'],
-    [12, 'Lawn care', 180, 'monthly', d(17), 'Facility', 'optional', '', d(-200), '', '', '', '', '', '', ''],
-    [13, 'Software subscriptions', 45, 'monthly', d(27), 'Office', 'optional', '', d(-300), '', '', '', '', '', '', ''],
-    [14, 'Fellowship hall carpet cleaning', 650, 'one-time', d(40), 'Facility', 'optional', '', '', '', '', '', '', '', '', 'No F-10 yet'],
+    [1, 'Rent - resident worker', 1100, 'monthly', nextDay(1), 'Housing', 'required', '', OLD, '', '', '', '', '', '', 'District helps with $550'],
+    [2, 'Rent - resident minister', 1000, 'monthly', nextDay(1), 'Housing', 'required', '', OLD, '', '', '', '', '', '', 'District helps with $500'],
+    [3, 'Chapel insurance', 478.85, 'monthly', nextDay(5), 'Insurance', 'required', '', OLD, '', '', '', '', '', '', ''],
+    [4, 'Pastoral insurance', 156.35, 'monthly', nextDay(5), 'Insurance', 'required', '', OLD, '', '', '', '', '', '', ''],
+    [5, 'PG&E', 400, 'monthly', nextDay(12), 'Utilities', 'required', '', OLD, '', '', '', '', '', '', 'Varies with season; update estimate'],
+    [6, 'Water - indoor', 35, 'monthly', nextDay(15), 'Utilities', 'required', '', OLD, '', '', '', '', '', '', ''],
+    [7, 'Water - outdoor', 240, 'monthly', nextDay(15), 'Utilities', 'required', '', OLD, '', '', '', '', '', '', ''],
+    [8, 'Garbage', 53, 'monthly', nextDay(20), 'Utilities', 'required', '', OLD, '', '', '', '', '', '', ''],
+    [9, 'Internet', 105.82, 'monthly', nextDay(22), 'Utilities', 'optional', '', OLD, '', '', '', '', '', '', ''],
+    [10, 'Copier', 100, 'monthly', nextDay(25), 'Office', 'optional', '', OLD, '', '', '', '', '', '', ''],
   ];
   const settings = [H.Settings,
-    ['Cash on hand', 2500],
+    ['Cash on hand', 500],
     ['Cash as-of date', today],
     ['Baseline window weeks', 13],
   ];
-  const exceptions = [H.Exceptions, [d(100), 50, 'Example: district revival week splits the offering']];
-  const district = [H.DistrictHelp, [d(60), 1000, 'one-time', '', 'Example: promised district grant (delete this row if not real)']];
+  const exceptions = [H.Exceptions, [d(100), 50, 'Example: a district week that splits the offering (delete if not real)']];
+  const helpStart = nextDay(1) > today ? nextDay(1) : addDays(nextDay(1), 31);
+  const district = [H.DistrictHelp,
+    [helpStart, 550, 'monthly', '', 'Toward rent for resident worker'],
+    [helpStart, 500, 'monthly', '', 'Toward rent for resident minister'],
+  ];
   const scen = [H.Scenarios,
     ['Push participation to 60%', 60, '', 0, '', '', '', '', 'Outreach campaign'],
     ['Trim recurring 10%', '', '', 10, '', '', '', '', 'Renegotiate contracts'],
-    ['District $400/month for 6 months', '', '', 0, 400, 'monthly', d(30), d(210), ''],
+    ['Extra district help $300/month for 6 months', '', '', 0, 300, 'monthly', d(30), d(210), ''],
   ];
   return { Expenses: exp, Participation: part, Settings: settings, Exceptions: exceptions, DistrictHelp: district, Scenarios: scen };
 }

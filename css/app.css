@@ -134,3 +134,5 @@ tr.line-row span { display: block; font-size: .75rem; color: var(--critical); pa
 .tall table.data th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
 tr.repeat td:not(:nth-child(5)):not(:nth-child(6)):not(:nth-child(7)):not(:nth-child(8)):not(:nth-child(10)) { color: var(--muted); }
 table.data td:nth-child(5), table.data td:nth-child(8), table.data td.num { white-space: nowrap; }
+tr.line-row.ok td { border-bottom-color: var(--good); }
+tr.line-row.ok span { color: var(--good); background: var(--good-bg); }

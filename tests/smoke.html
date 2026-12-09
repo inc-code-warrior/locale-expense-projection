@@ -34,30 +34,50 @@ f.addEventListener('load', async () => {
     const leversText = d.querySelector('.levers').textContent;
     check('only participation and expense levers remain',
       !!$('in-part') && !!$('in-cut') && !$('in-avg') && !$('in-help-amt') && !$('btn-add-delay') && !$('btn-add-extra'));
-    check('lever headings', leversText.includes('Increase participation') && leversText.includes('Reduce recurring') && !leversText.includes('Payment timing') && !leversText.includes('district'));
+    check('lever headings', leversText.includes('Increase participation') && leversText.includes('Reduce recurring') && !leversText.includes('Payment timing') && !leversText.includes('Help from district'));
     check('average per giver note says it is computed from history', $('avg-note').textContent.includes('Participation history'));
 
     const occ = (name) => [...d.querySelectorAll('#priority tr[data-name]')].filter((r) => r.dataset.name === name).length;
-    check('priority rows', d.querySelectorAll('#priority tr[data-name]').length >= 30);
-    check('recurring expense shows one row per month (3-month default)', occ('Facility lease') === 3, `Facility lease x${occ('Facility lease')}`);
-    check('one-time expense shows once', occ('Sound system repair') === 1);
-    check('funding line shown', !!d.querySelector('#priority tr.line-row'));
-    check('covered and not-covered rows both shown', d.querySelector('#priority').innerHTML.includes('✓ Covered') && d.querySelector('#priority').innerHTML.includes('▲ Not covered'));
+    const html = () => d.querySelector('#priority').innerHTML;
+    check('priority rows (10 monthly bills x 3 months)', d.querySelectorAll('#priority tr[data-name]').length >= 30);
+    check('recurring expense shows one row per month (3-month default)', occ('Rent - resident worker') === 3, `x${occ('Rent - resident worker')}`);
+    check('all ten sample expenses listed', ['Rent - resident minister', 'Chapel insurance', 'Pastoral insurance', 'PG&E', 'Water - indoor', 'Water - outdoor', 'Garbage', 'Internet', 'Copier'].every((n) => occ(n) >= 3));
+    check('approved F-10 badges shown', html().includes('Approved'));
+
+    // The sample church covers every bill, so the funding line is drawn at the bottom with the leftover.
+    check('funding line is always drawn, at the bottom when everything is covered',
+      !!d.querySelector('#priority tr.line-row.ok') && !d.querySelector('#priority tr.line-row:not(.ok)') && html().includes('to spare'));
+    check('only covered rows when funds are enough', html().includes('✓ Covered') && !html().includes('▲ Not covered'));
+
     const sel = $('horizon');
     sel.value = '1'; fire(sel, 'change');
-    const one = occ('Facility lease');
+    const one = occ('Rent - resident worker');
     sel.value = '12'; fire(sel, 'change');
-    const twelve = occ('Facility lease');
+    const twelve = occ('Rent - resident worker');
     check('horizon selector changes how many months are listed', one === 1 && twelve === 12, `1mo=${one} 12mo=${twelve}`);
-    check('funding line still present at 12 months', !!d.querySelector('#priority tr.line-row'));
+
+    // Make giving small enough that money runs out: the line moves up into the list.
+    $('in-part').value = 20; fire($('in-part'));
+    check('when funds run short the line moves up and rows below show Not covered',
+      !!d.querySelector('#priority tr.line-row:not(.ok)') && !d.querySelector('#priority tr.line-row.ok') && html().includes('▲ Not covered'));
+    // Everything above the line is covered; the first bill below it is not (cheaper ones further down can still fit).
+    let seenLine = false, aboveOk = true, firstBelow = null;
+    for (const r of d.querySelectorAll('#priority tr')) {
+      if (r.classList.contains('line-row')) { seenLine = true; continue; }
+      if (!r.dataset.name) continue;
+      if (!seenLine) aboveOk = aboveOk && r.textContent.includes('✓ Covered');
+      else if (firstBelow === null) firstBelow = r.textContent.includes('▲ Not covered');
+    }
+    check('rows above the line are covered and the first row below is not', seenLine && aboveOk && firstBelow === true, `above=${aboveOk} firstBelowNotCovered=${firstBelow}`);
+    $('btn-reset').click();
     sel.value = '3'; fire(sel, 'change');
-    check('owed badge for reimbursement', d.querySelector('#priority').innerHTML.includes('owed to Member A'));
-    check('pending F-10 badge', d.querySelector('#priority').innerHTML.includes('Pending'));
 
     const before = kpi();
-    $('in-part').value = 70; fire($('in-part'));
+    const beforeLabel = d.querySelector('#kpis .kpi .label').textContent;
+    check('sample starts with a small monthly surplus', beforeLabel.includes('surplus'), `${beforeLabel} ${before}`);
+    $('in-part').value = 20; fire($('in-part'));
     const after = kpi();
-    check('participation lever changes shortfall -> surplus', before !== after && d.querySelector('#kpis .kpi .label').textContent.includes('surplus'), `${before} -> ${after}`);
+    check('lowering participation flips surplus to shortfall', before !== after && d.querySelector('#kpis .kpi .label').textContent.includes('shortfall'), `${before} -> ${after}`);
     check('baseline ghost line appears when levers change', !!d.querySelector('#chart-main .line-base'));
     $('btn-reset').click();
     check('reset restores', kpi() === before);
@@ -73,11 +93,11 @@ f.addEventListener('load', async () => {
     $('btn-reset').click();
 
     // toggle an expense off
-    const cb = d.querySelector('#priority input[data-toggle="Facility lease"]');
+    const cb = d.querySelector('#priority input[data-toggle="Rent - resident worker"]');
     cb.checked = false; fire(cb, 'change');
     check('toggle off strikes row', !!d.querySelector('#priority tr.off'));
     $('btn-reset').click();
-    d.querySelector('#priority input[data-toggle="Facility lease"]').checked = true;
+    d.querySelector('#priority input[data-toggle="Rent - resident worker"]').checked = true;
 
     // drag reorder: move the last row onto the first
     const rows = () => [...d.querySelectorAll('#priority tr[data-name]')];
@@ -104,7 +124,7 @@ f.addEventListener('load', async () => {
     const prioRadio = d.querySelector('input[name=sort][value=priority]');
     prioRadio.checked = true; fire(prioRadio, 'change');
     $('btn-order-reset').click();
-    check('undo reorder restores', rows()[0].dataset.name === 'Facility lease');
+    check('undo reorder restores', rows()[0].dataset.name === 'Rent - resident worker');
 
     d.querySelector('.tableview summary').click();
     check('table view has income and cash columns', d.querySelectorAll('#table-main tr').length > 60 && d.querySelector('#table-main th.num'));

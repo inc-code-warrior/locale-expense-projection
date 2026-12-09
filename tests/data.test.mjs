@@ -32,17 +32,29 @@ test('settings parse cash, as-of date and baseline window', () => {
   assert.equal(parseSettings([['Setting', 'Value'], ['Cash on hand', 1]]).baselineWeeks, 13);
 });
 
-test('sample dataset builds a valid, deficit-showing projection', () => {
-  const today = '2026-11-30';
+test('sample dataset matches the church: 10 monthly bills, $1,000 a local week, district rent help', () => {
+  const today = '2026-12-08';
   const ds = sampleDataset(today);
-  assert.ok(ds.expenses.length >= 10);
+  assert.equal(ds.expenses.length, 10);
+  assert.deepEqual(ds.expenses.map((e) => e.name), [
+    'Rent - resident worker', 'Rent - resident minister', 'Chapel insurance', 'Pastoral insurance', 'PG&E',
+    'Water - indoor', 'Water - outdoor', 'Garbage', 'Internet', 'Copier',
+  ]);
+  assert.ok(ds.expenses.every((e) => e.frequency === 'monthly' && e.f10Approved));
+  const monthly = ds.expenses.reduce((s, e) => s + e.estimatedAmount, 0);
+  assert.ok(Math.abs(monthly - 3669.02) < 1e-6, `monthly total ${monthly}`);
+
   const baseline = computeBaseline(ds.participation, ds.settings.baselineWeeks);
-  assert.ok(baseline.weeksUsed >= 10 && baseline.weeklyGross > 1000);
-  const r = simulate({
-    expenses: ds.expenses, baseline, cashOnHand: ds.settings.cashOnHand, asOf: today,
-    today, exceptions: ds.exceptions, districtHelp: ds.districtHelp,
-  }, emptyLevers());
-  assert.ok(r.metrics.gap < 0, 'sample church should be running a deficit');
-  assert.ok(r.metrics.annualExpenses > 50000);
-  assert.ok(r.metrics.breakEvenPct > baseline.participationPct);
+  assert.equal(baseline.weeksUsed, 13);
+  assert.ok(Math.abs(baseline.weeklyGross - 1000) < 1e-6, `weekly gross ${baseline.weeklyGross}`);
+
+  assert.deepEqual(ds.districtHelp.map((h) => [h.amount, h.type]), [[550, 'monthly'], [500, 'monthly']]);
+  assert.ok(ds.districtHelp.every((h) => h.start > today && !h.end));
+
+  const input = { expenses: ds.expenses, baseline, cashOnHand: ds.settings.cashOnHand, asOf: today, today, exceptions: ds.exceptions };
+  const withHelp = simulate({ ...input, districtHelp: ds.districtHelp }, emptyLevers());
+  const noHelp = simulate({ ...input, districtHelp: [] }, emptyLevers());
+  assert.ok(Math.abs(withHelp.metrics.annualExpenses - monthly * 12) < 1, 'twelve months of bills');
+  assert.ok(withHelp.metrics.gap > 0, 'district rent help puts the sample church slightly ahead');
+  assert.ok(noHelp.metrics.gap < 0, 'without district help it is short');
 });

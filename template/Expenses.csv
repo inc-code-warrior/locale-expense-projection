@@ -1,15 +1,11 @@
 Priority rank,Name,Estimated amount,Frequency,Next due date,Category,Required or optional,F-10 submitted,F-10 approved date,F-10 paid by,F-10 reimbursed date,Late fee type,Late fee amount,Late fee grace days,Late fee repeats monthly,Notes
-1,Facility lease,2400,monthly,2026-12-10,Facility,required,,2026-02-11,,,flat,75,5,yes,
-2,Liability insurance,1450,quarterly,2026-12-27,Insurance,required,,2026-02-11,,,flat,100,10,no,Premium due quarterly
-3,Payroll taxes,1100,monthly,2026-12-19,Staff,required,,2026-02-11,,,percent,5,0,yes,
-4,Electric,380,monthly,2026-12-17,Utilities,required,,2026-02-11,,,flat,25,3,no,Varies with season; update estimate
-5,Heating gas,260,monthly,2026-12-23,Utilities,required,,2026-02-11,,,flat,20,3,no,
-6,Water and sewer,95,monthly,2026-12-29,Utilities,required,,2026-02-11,,,,,,,
-7,Janitorial service,400,monthly,2026-12-13,Facility,optional,,2026-05-22,,,,,,,
-8,Reimburse youth supplies,240,one-time,2026-12-15,Ministry support,required,2026-11-08,2026-11-24,Member A,,,,,,Receipts on file
-9,Internet and phone,160,monthly,2026-12-21,Utilities,optional,,2026-02-11,,,,,,,
-10,Copier lease,210,monthly,2027-01-01,Office,optional,,2026-02-11,,,,,,,
-11,Sound system repair,1800,one-time,2027-01-07,Facility,optional,2026-12-03,,,,,,,,F-10 pending
-12,Lawn care,180,monthly,2026-12-25,Facility,optional,,2026-05-22,,,,,,,
-13,Software subscriptions,45,monthly,2027-01-04,Office,optional,,2026-02-11,,,,,,,
-14,Fellowship hall carpet cleaning,650,one-time,2027-01-17,Facility,optional,,,,,,,,,No F-10 yet
+1,Rent - resident worker,1100,monthly,2027-01-01,Housing,required,,2026-02-11,,,,,,,District helps with $550
+2,Rent - resident minister,1000,monthly,2027-01-01,Housing,required,,2026-02-11,,,,,,,District helps with $500
+3,Chapel insurance,478.85,monthly,2027-01-05,Insurance,required,,2026-02-11,,,,,,,
+4,Pastoral insurance,156.35,monthly,2027-01-05,Insurance,required,,2026-02-11,,,,,,,
+5,PG&E,400,monthly,2026-12-12,Utilities,required,,2026-02-11,,,,,,,Varies with season; update estimate
+6,Water - indoor,35,monthly,2026-12-15,Utilities,required,,2026-02-11,,,,,,,
+7,Water - outdoor,240,monthly,2026-12-15,Utilities,required,,2026-02-11,,,,,,,
+8,Garbage,53,monthly,2026-12-20,Utilities,required,,2026-02-11,,,,,,,
+9,Internet,105.82,monthly,2026-12-22,Utilities,optional,,2026-02-11,,,,,,,
+10,Copier,100,monthly,2026-12-25,Office,optional,,2026-02-11,,,,,,,

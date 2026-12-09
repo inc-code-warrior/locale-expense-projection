@@ -171,7 +171,7 @@ function renderKpis(sim) {
   const p = state.levers.participationPct ?? b.participationPct;
   const lateItem = sim.items.filter((i) => i.due === m.firstLate && (i.paidOn ? i.paidOn > i.due : true))[0];
   const late = m.firstLate
-    ? `<div class="kpi bad"><div class="label">First late bill (due date)</div><div class="value">▲ ${esc(shortDate(m.firstLate))}</div><div class="note">${esc(lateItem?.name || '')} · ${m.lateCount} bills late or unpaid in 12 months</div></div>`
+    ? `<div class="kpi bad"><div class="label">First late bill (due date)</div><div class="value">▲ ${esc(shortDate(m.firstLate))}</div><div class="note">${esc(lateItem?.name || '')} · ${m.lateCount} ${m.lateCount === 1 ? 'bill' : 'bills'} late or unpaid in 12 months</div></div>`
     : `<div class="kpi ok"><div class="label">First late bill</div><div class="value">✓ None</div><div class="note">Every bill is paid on time for 12 months</div></div>`;
   $('kpis').innerHTML = `
     <div class="kpi ${short ? 'bad' : 'ok'}"><div class="label">${short ? 'Monthly shortfall' : 'Monthly surplus'}</div>
@@ -261,10 +261,13 @@ function renderExpenses(sim) {
   entries.sort(byDue ? cmpDue : cmpPriority);
 
   const fundsNote = `Bills due through ${longDate(through)}. Funds available over that time: ${money(funds)} (cash on hand plus local income and district help).`;
+  const allCovered = entries.every((x) => x.kind !== 'occ' || x.r.covered);
+  const billsTotal = entries.reduce((sum, x) => sum + (x.kind === 'occ' ? x.r.item.amount : 0), 0);
+  const billCount = entries.filter((x) => x.kind === 'occ').length;
   const meaning = '"Funds" checks whether the total money through that date reaches the bill. "Projected payment" is the week-by-week timing, which can be later because income arrives one Sunday at a time.';
   $('priority-hint').textContent = byDue
     ? `Sorted by due date. ${fundsNote} ${meaning}`
-    : `Drag rows to try a different order (ranks in the sheet are not changed; use Copy ranks to paste a new order back). The funding line is where ${money(funds)} runs out. ${fundsNote.replace(/ Funds available.*$/, '')} ${meaning}`;
+    : `Drag rows to try a different order (ranks in the sheet are not changed; use Copy ranks to paste a new order back). ${allCovered ? 'Every bill in this window is covered, so the funding line sits at the bottom.' : `The funding line is where ${money(funds)} runs out.`} ${fundsNote.replace(/ Funds available.*$/, '')} ${meaning}`;
 
   const seen = new Set();
   let rows = '';
@@ -294,6 +297,10 @@ function renderExpenses(sim) {
       <td>${off ? '' : payText(it)}</td></tr>`;
   }
   if (!rows) rows = '<tr><td colspan="10" class="muted">No bills due in this window.</td></tr>';
+  else if (!byDue && allCovered && billCount) {
+    // Nothing runs out in this window: still draw the line, below the last bill, with what is left over.
+    rows += `<tr class="line-row ok"><td colspan="10"><span>▲ Funding line: all ${billCount} bills due through ${esc(shortDate(through))} are covered. ${money(funds)} available vs ${money(billsTotal)} due, ${money(funds - billsTotal)} to spare.</span></td></tr>`;
+  }
   $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th>Due</th><th class="num">Amount</th><th class="num">Running total</th><th>Funds</th><th>F-10</th><th>Projected payment</th></tr>` + rows;
   const reordered = Object.keys(L.rankOverride).length > 0;
   $('btn-copy').hidden = $('btn-order-reset').hidden = !reordered;
