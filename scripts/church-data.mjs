@@ -4,7 +4,7 @@ import { addDays, fmt, parseDate } from '../js/model.js';
 import { buildDataset } from '../js/data.js';
 
 export const HEADERS = {
-  Expenses: ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'Category', 'Required or optional',
+  Expenses: ['Priority rank', 'Name', 'Estimated amount', 'Frequency', 'Next due date', 'Required or optional', 'Paid from',
     'F-10 submitted', 'F-10 approved date', 'F-10 paid by', 'F-10 reimbursed date',
     'Late fee type', 'Late fee amount', 'Late fee grace days', 'Late fee repeats monthly', 'Notes'],
   Participation: ['Sunday date', 'Total given', 'Givers', 'Total members', 'Local %'],
@@ -39,19 +39,19 @@ export function churchValues(today) {
   }
 
   const OLD = d(-300); // standing F-10 approvals from earlier in the year
-  const bill = (rank, name, amount, dom, category, required, note = '') =>
-    [rank, name, amount, 'monthly', nextDay(dom), category, required, '', OLD, '', '', '', '', '', '', note];
+  const bill = (rank, name, amount, dom, required, note = '') =>
+    [rank, name, amount, 'monthly', nextDay(dom), required, 'locale', '', OLD, '', '', '', '', '', '', note];
   const expenses = [HEADERS.Expenses,
-    bill(1, 'Rent - resident worker', 1100, 1, 'Housing', 'required', 'District helps with $550'),
-    bill(2, 'Rent - resident minister', 1000, 1, 'Housing', 'required', 'District helps with $500'),
-    bill(3, 'Chapel insurance', 478.85, 5, 'Insurance', 'required'),
-    bill(4, 'Pastoral insurance', 156.35, 5, 'Insurance', 'required'),
-    bill(5, 'PG&E', 400, 12, 'Utilities', 'required', 'Varies with season; update estimate'),
-    bill(6, 'Water - indoor', 35, 15, 'Utilities', 'required'),
-    bill(7, 'Water - outdoor', 240, 15, 'Utilities', 'required'),
-    bill(8, 'Garbage', 53, 20, 'Utilities', 'required'),
-    bill(9, 'Internet', 105.82, 22, 'Utilities', 'optional'),
-    bill(10, 'Copier', 100, 25, 'Office', 'optional'),
+    bill(1, 'Rent - resident worker', 1100, 1, 'required', 'District helps with $550'),
+    bill(2, 'Rent - resident minister', 1000, 1, 'required', 'District helps with $500'),
+    bill(3, 'Chapel insurance', 478.85, 5, 'required'),
+    bill(4, 'Pastoral insurance', 156.35, 5, 'required'),
+    bill(5, 'PG&E', 400, 12, 'required', 'Varies with season; update estimate'),
+    bill(6, 'Water - indoor', 35, 15, 'required'),
+    bill(7, 'Water - outdoor', 240, 15, 'required'),
+    bill(8, 'Garbage', 53, 20, 'required'),
+    bill(9, 'Internet', 105.82, 22, 'optional'),
+    bill(10, 'Copier', 100, 25, 'optional'),
   ];
 
   const settings = [HEADERS.Settings,

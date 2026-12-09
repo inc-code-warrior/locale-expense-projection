@@ -54,7 +54,7 @@ export function parseExpenses(values) {
       estimatedAmount: toNum(r.estimated_amount, 0),
       frequency: normFreq(r.frequency),
       nextDue: toDate(r.next_due_date),
-      category: str(r.category),
+      paidFrom: /^c/i.test(str(r.paid_from)) ? 'cfo' : 'locale', // CFO-fund F-10s are tracked only
       required: /^req/i.test(str(r.required_or_optional)) || /^y/i.test(str(r.required_or_optional)),
       f10Submitted: toDate(r.f10_submitted),
       f10Approved: toDate(r.f10_approved_date),
@@ -127,8 +127,10 @@ export const parseScenarios = (values) =>
 
 /** values: {TabName: [[...],[...]]} -> the dataset the app runs on. */
 export function buildDataset(values) {
+  const all = parseExpenses(values.Expenses);
   return {
-    expenses: parseExpenses(values.Expenses),
+    expenses: all.filter((e) => e.paidFrom !== 'cfo'), // the projection only sees the locale fund
+    cfoExpenses: all.filter((e) => e.paidFrom === 'cfo'),
     participation: parseParticipation(values.Participation),
     settings: parseSettings(values.Settings),
     exceptions: parseExceptions(values.Exceptions),

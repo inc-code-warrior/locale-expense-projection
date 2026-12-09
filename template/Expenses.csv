@@ -1,11 +1,11 @@
-Priority rank,Name,Estimated amount,Frequency,Next due date,Category,Required or optional,F-10 submitted,F-10 approved date,F-10 paid by,F-10 reimbursed date,Late fee type,Late fee amount,Late fee grace days,Late fee repeats monthly,Notes
-1,Rent - resident worker,1100,monthly,2027-01-01,Housing,required,,2026-02-11,,,,,,,District helps with $550
-2,Rent - resident minister,1000,monthly,2027-01-01,Housing,required,,2026-02-11,,,,,,,District helps with $500
-3,Chapel insurance,478.85,monthly,2027-01-05,Insurance,required,,2026-02-11,,,,,,,
-4,Pastoral insurance,156.35,monthly,2027-01-05,Insurance,required,,2026-02-11,,,,,,,
-5,PG&E,400,monthly,2026-12-12,Utilities,required,,2026-02-11,,,,,,,Varies with season; update estimate
-6,Water - indoor,35,monthly,2026-12-15,Utilities,required,,2026-02-11,,,,,,,
-7,Water - outdoor,240,monthly,2026-12-15,Utilities,required,,2026-02-11,,,,,,,
-8,Garbage,53,monthly,2026-12-20,Utilities,required,,2026-02-11,,,,,,,
-9,Internet,105.82,monthly,2026-12-22,Utilities,optional,,2026-02-11,,,,,,,
-10,Copier,100,monthly,2026-12-25,Office,optional,,2026-02-11,,,,,,,
+Priority rank,Name,Estimated amount,Frequency,Next due date,Required or optional,Paid from,F-10 submitted,F-10 approved date,F-10 paid by,F-10 reimbursed date,Late fee type,Late fee amount,Late fee grace days,Late fee repeats monthly,Notes
+1,Rent - resident worker,1100,monthly,2027-01-01,required,locale,,2026-02-11,,,,,,,District helps with $550
+2,Rent - resident minister,1000,monthly,2027-01-01,required,locale,,2026-02-11,,,,,,,District helps with $500
+3,Chapel insurance,478.85,monthly,2027-01-05,required,locale,,2026-02-11,,,,,,,
+4,Pastoral insurance,156.35,monthly,2027-01-05,required,locale,,2026-02-11,,,,,,,
+5,PG&E,400,monthly,2026-12-12,required,locale,,2026-02-11,,,,,,,Varies with season; update estimate
+6,Water - indoor,35,monthly,2026-12-15,required,locale,,2026-02-11,,,,,,,
+7,Water - outdoor,240,monthly,2026-12-15,required,locale,,2026-02-11,,,,,,,
+8,Garbage,53,monthly,2026-12-20,required,locale,,2026-02-11,,,,,,,
+9,Internet,105.82,monthly,2026-12-22,optional,locale,,2026-02-11,,,,,,,
+10,Copier,100,monthly,2026-12-25,optional,locale,,2026-02-11,,,,,,,

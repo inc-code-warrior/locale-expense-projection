@@ -237,7 +237,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
       if (gate && gate > notBefore) notBefore = gate;
       if (notBefore < asOf) notBefore = asOf;
       items.push({
-        name: e.name, category: e.category, required: e.required, rank, due, amount,
+        name: e.name, required: e.required, rank, due, amount,
         notBefore, exp: e, paidOn: null, fee: 0, daysLate: 0, owedTo: e.f10PaidBy && !e.f10Reimbursed ? e.f10PaidBy : null,
         gated: !!gate && gate > due,
       });

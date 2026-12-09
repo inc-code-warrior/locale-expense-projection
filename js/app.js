@@ -13,7 +13,7 @@ const todayStr = () => new Date().toLocaleDateString('en-CA'); // local date, YY
 
 const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
-  scenario: '', compare: '', loadedAt: null, timer: null, sort: 'priority', expired: false,
+  scenario: '', compare: '', loadedAt: null, timer: null, sort: 'due', expired: false,
   horizon: 3, // months of bills shown in the Expenses table
   source: null, // optional loader that replaces Google (used by tests)
 };
@@ -157,6 +157,7 @@ function render() {
   renderKpis(sim);
   renderMain(sim, base);
   renderExpenses(sim);
+  renderCfo();
   renderCompare(input);
   $('foot').textContent = `Projection runs 52 weeks from ${longDate(state.asOf)} using the last ${state.baseline.weeksUsed} local weeks of giving. Late fees are estimated from each expense's settings.`;
 }
@@ -235,6 +236,14 @@ function prioritySorted() {
   return state.ds.expenses.slice().sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 const priorityOrder = () => prioritySorted().map((e) => e.name);
+
+function renderCfo() {
+  const list = (state.ds.cfoExpenses || []).slice().sort((a, b) => (a.nextDue || '9999') < (b.nextDue || '9999') ? -1 : 1);
+  $('cfo-panel').hidden = !list.length;
+  if (!list.length) return;
+  $('cfo-table').innerHTML = '<tr><th>Expense</th><th class="num">Amount</th><th>Due</th><th>F-10</th></tr>' +
+    list.map((e) => `<tr><td>${esc(e.name)}${isRecurringLabel(e)}</td><td class="num">${money(e.estimatedAmount, 2)}</td><td>${e.nextDue ? esc(shortDate(e.nextDue)) : '–'}</td><td>${f10Badge(e)}</td></tr>`).join('');
+}
 
 function renderExpenses(sim) {
   const L = state.levers;

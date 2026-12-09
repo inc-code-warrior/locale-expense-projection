@@ -74,8 +74,8 @@
           </select>
         </label>
         <div class="seg" role="radiogroup" aria-label="Sort expenses">
-          <label><input type="radio" name="sort" value="priority" checked> By priority</label>
-          <label><input type="radio" name="sort" value="due"> By due date</label>
+          <label><input type="radio" name="sort" value="priority"> By priority</label>
+          <label><input type="radio" name="sort" value="due" checked> By due date</label>
         </div>
         <button id="btn-copy" class="btn small" hidden>Copy ranks</button>
         <button id="btn-order-reset" class="btn small" hidden>Undo reorder</button>
@@ -83,6 +83,12 @@
     </div>
     <p class="hint" id="priority-hint"></p>
     <div class="scroll tall"><table id="priority" class="data"></table></div>
+  </section>
+
+  <section class="panel" id="cfo-panel" hidden>
+    <div class="panel-head"><h2>Paid from the CFO fund</h2></div>
+    <p class="hint">These F-10s are tracked here only. They are not part of the locale balance, the chart or the monthly totals.</p>
+    <div class="scroll"><table id="cfo-table" class="data"></table></div>
   </section>
 
   <section class="panel">
