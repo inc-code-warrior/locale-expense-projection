@@ -22,6 +22,13 @@ window.__fixture = () => {
   Object.assign(row, { [cols.indexOf('Name')]: 'Youth retreat (CFO)', [cols.indexOf('Estimated amount')]: 900, [cols.indexOf('Frequency')]: 'one-time',
     [cols.indexOf('Next due date')]: today.slice(0, 8) + '28', [cols.indexOf('Paid from')]: 'CFO', [cols.indexOf('F-10 submitted')]: today });
   v.Expenses.push(row);
+  // an optional expense and a CFO expense with no due date and no F-10 at all (used to crash the page)
+  for (const [name, paid, req, amt] of [['Pew cushions', '', 'optional', 0], ['CFO flooring', 'CFO', 'required', 250]]) {
+    const r = cols.map(() => '');
+    Object.assign(r, { [cols.indexOf('Name')]: name, [cols.indexOf('Estimated amount')]: amt, [cols.indexOf('Frequency')]: 'one-time',
+      [cols.indexOf('Required or optional')]: req, [cols.indexOf('Paid from')]: paid, [cols.indexOf('Priority rank')]: 11 });
+    v.Expenses.push(r);
+  }
   return buildDataset(v);
 };
 
@@ -42,6 +49,9 @@ f.addEventListener('load', async () => {
     const text = (el) => el.textContent.replace(/\s+/g, ' ').trim();
 
     check('app visible', !$('app').hidden);
+    check('no "Could not load data" error (blank due dates do not crash the page)', !/Could not load/.test($('status').textContent) && !d.querySelector('#banner .err'), $('status').textContent + ' | ' + text($('banner')));
+    check('optional expense with no due date shows as funds allow', text(d.querySelector('#priority')).includes('Pew cushions') && text(d.querySelector('#priority')).includes('As funds allow'));
+    check('CFO expense with no due date is listed', text($('cfo-panel')).includes('CFO flooring'));
     check('Expenses default to By priority (funding line shown, priority radio selected)', d.querySelector('input[name=sort][value=priority]').checked && !!d.querySelector('#priority tr.line-row'));
     const cfoText = text($('cfo-panel'));
     check('CFO-fund F-10 is listed in its own table with its F-10 status', !$('cfo-panel').hidden && cfoText.includes('Youth retreat (CFO)') && /Submitted|Pending/.test(cfoText), cfoText.slice(0, 120));
@@ -88,7 +98,15 @@ f.addEventListener('load', async () => {
       !!d.querySelector('#priority tr.line-row.ok') && !d.querySelector('#priority tr.line-row:not(.ok)') && pri().includes('to spare'));
     check('only covered rows when funds are enough', pri().includes('✓ Covered') && !pri().includes('▲ Not covered'));
 
+    // the grid sizes to its rows: no inner scrollbar, and taller for 12 months than for 1
+    const grid = d.querySelector('#priority').closest('.scroll');
     const sel = $('horizon');
+    sel.value = '1'; fire(sel, 'change');
+    const h1 = $('priority').offsetHeight;
+    sel.value = '12'; fire(sel, 'change');
+    const h12 = $('priority').offsetHeight;
+    check('Expenses grid grows with the time range and has no inner scrollbar', h12 > h1 * 3 && grid.scrollHeight <= grid.clientHeight + 1 && grid.offsetHeight >= h12 - 1, `1mo=${h1}px 12mo=${h12}px container=${grid.offsetHeight}px`);
+    sel.value = '3'; fire(sel, 'change');
     sel.value = '1'; fire(sel, 'change');
     const one = occ('Rent - resident worker');
     sel.value = '12'; fire(sel, 'change');

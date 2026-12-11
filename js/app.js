@@ -220,7 +220,7 @@ function f10Badge(e) {
   const icon = { approved: '✓', pending: '◷', 'needs-submit': '○', 'at-risk': '▲' }[s.key];
   let extra = '';
   if (s.key === 'pending') extra = ` · approves ${shortDate(s.projectedApproval)}`;
-  if (s.key === 'needs-submit' || s.key === 'at-risk') extra = ` · submit by ${shortDate(s.submitBy)}`;
+  if ((s.key === 'needs-submit' || s.key === 'at-risk') && s.submitBy) extra = ` · submit by ${shortDate(s.submitBy)}`; // no due date, no submit-by
   let html = `<span class="badge ${s.key}">${icon} ${s.label}${extra}</span>`;
   if (s.owedTo) html += ` <span class="badge owed">↩ owed to ${esc(s.owedTo)}</span>`;
   return html;

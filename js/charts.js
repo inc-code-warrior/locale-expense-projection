@@ -3,9 +3,9 @@ import { parseDate } from './model.js';
 
 export const money = (n, d = 0) =>
   (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-export const shortDate = (s) =>
+export const shortDate = (s) => !s ? '' :
   parseDate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-export const longDate = (s) =>
+export const longDate = (s) => !s ? '' :
   parseDate(s).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 export const monthName = (m, long = false) =>
   parseDate(`${m}-01`).toLocaleDateString('en-US', { month: long ? 'long' : 'short', year: long ? 'numeric' : undefined, timeZone: 'UTC' });
