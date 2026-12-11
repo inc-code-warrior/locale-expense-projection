@@ -151,3 +151,6 @@ tr.line-row.ok span { color: var(--good); background: var(--good-bg); }
 /* Long scenario names must not stretch the page on a phone */
 select { max-width: 100%; min-width: 0; }
 .field.inline { max-width: 100%; flex-wrap: wrap; }
+
+/* Bills below the funding line */
+tr.below td { background: var(--critical-bg); }

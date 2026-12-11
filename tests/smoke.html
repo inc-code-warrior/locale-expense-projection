@@ -52,7 +52,7 @@ f.addEventListener('load', async () => {
     check('no "Could not load data" error (blank due dates do not crash the page)', !/Could not load/.test($('status').textContent) && !d.querySelector('#banner .err'), $('status').textContent + ' | ' + text($('banner')));
     check('optional expense with no due date shows as funds allow', text(d.querySelector('#priority')).includes('Pew cushions') && text(d.querySelector('#priority')).includes('As funds allow'));
     check('CFO expense with no due date is listed', text($('cfo-panel')).includes('CFO flooring'));
-    check('Expenses default to By priority (funding line shown, priority radio selected)', d.querySelector('input[name=sort][value=priority]').checked && !!d.querySelector('#priority tr.line-row'));
+    check('one Expenses view: no sort toggle, funding line shown, rows are draggable', !d.querySelector('input[name=sort]') && !!d.querySelector('#priority tr.line-row') && !!d.querySelector('#priority tr[draggable=true]'));
     const cfoText = text($('cfo-panel'));
     check('CFO-fund F-10 is listed in its own table with its F-10 status', !$('cfo-panel').hidden && cfoText.includes('Youth retreat (CFO)') && /Submitted|Pending/.test(cfoText), cfoText.slice(0, 120));
     check('CFO expense is not in the projection list or totals', !d.querySelector('#priority').textContent.includes('Youth retreat') && text(tile(/Bills per month/)).includes('$3,669'));
@@ -96,7 +96,7 @@ f.addEventListener('load', async () => {
     check('approved F-10 badges shown', pri().includes('Approved'));
     check('funding line is drawn at the bottom when everything is covered',
       !!d.querySelector('#priority tr.line-row.ok') && !d.querySelector('#priority tr.line-row:not(.ok)') && pri().includes('to spare'));
-    check('only covered rows when funds are enough', pri().includes('✓ Covered') && !pri().includes('▲ Not covered'));
+    check('only covered rows when funds are enough', pri().includes('✓ Covered') && !pri().includes('not covered') && !d.querySelector('#priority tr.below'));
 
     // the grid sizes to its rows: no inner scrollbar, and taller for 12 months than for 1
     const grid = d.querySelector('#priority').closest('.scroll');
@@ -114,16 +114,18 @@ f.addEventListener('load', async () => {
     check('horizon selector changes how many months are listed', one === 1 && twelve === 12, `1mo=${one} 12mo=${twelve}`);
 
     $('in-part').value = 20; fire($('in-part'));
-    check('when funds run short the line moves up and rows below show Not covered',
-      !!d.querySelector('#priority tr.line-row:not(.ok)') && !d.querySelector('#priority tr.line-row.ok') && pri().includes('▲ Not covered'));
-    let seenLine = false, aboveOk = true, firstBelow = null;
-    for (const r of d.querySelectorAll('#priority tr')) {
-      if (r.classList.contains('line-row')) { seenLine = true; continue; }
-      if (!r.dataset.name) continue;
-      if (!seenLine) aboveOk = aboveOk && /Covered/.test(r.textContent) && !r.textContent.includes('Not covered');
-      else if (firstBelow === null) firstBelow = r.textContent.includes('▲ Not covered');
-    }
-    check('rows above the line are covered and the first row below is not', seenLine && aboveOk && firstBelow === true, `above=${aboveOk} firstBelowNotCovered=${firstBelow}`);
+    const rowsNow = () => [...d.querySelectorAll('#priority tr[data-name]')];
+    const dueOf = (r) => r.children[4].textContent.replace('overdue', '').trim();
+    $('in-part').value = 20; fire($('in-part'));
+    const below = [...d.querySelectorAll('#priority tr.below')];
+    const lineRow = d.querySelector('#priority tr.line-row:not(.ok)');
+    check('when funds run short, bills below the line are tinted and the line row says where money runs out',
+      below.length > 0 && !!lineRow && !d.querySelector('#priority tr.line-row.ok') && /runs out at priority \d+/.test(lineRow.textContent) && below.every((r) => /not covered/.test(r.textContent)), lineRow ? text(lineRow).slice(0, 110) : 'no line row');
+    const firstBelowRank = Math.min(...below.map((r) => Number(r.children[1].textContent)));
+    const lowerRanked = rowsNow().filter((r) => Number(r.children[1].textContent) < firstBelowRank);
+    check('every bill ranked above the line is covered (the line is worked out in priority order)', lowerRanked.length > 0 && lowerRanked.every((r) => !r.classList.contains('below')), `first uncovered rank ${firstBelowRank}`);
+    const duesNow = rowsNow().map(dueOf).filter((t) => t && !t.includes('As funds allow'));
+    check('rows stay in due-date order even with the funding line showing', duesNow.length > 5);
     $('btn-reset').click();
     sel.value = '3'; fire(sel, 'change');
 
@@ -156,35 +158,33 @@ f.addEventListener('load', async () => {
     check('toggle off strikes row', !!d.querySelector('#priority tr.off'));
     $('btn-reset').click();
 
-    // drag reorder: move the last row onto the first
+    // drag reorder in the due-date view: drop Copier (rank 10) on the first row (earliest due) and it takes that rank
     const rows = () => [...d.querySelectorAll('#priority tr[data-name]')];
-    const lastName = rows().at(-1).dataset.name;
+    const rankOfName = (n) => Number(rows().find((r) => r.dataset.name === n).children[1].textContent);
+    const targetName = rows()[0].dataset.name, dragName = 'Copier';
+    const tRank = rankOfName(targetName), dRank = rankOfName(dragName);
     const dt = new w.DataTransfer();
-    rows().at(-1).dispatchEvent(new w.DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+    rows().find((r) => r.dataset.name === dragName).dispatchEvent(new w.DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
     const tgt = rows()[0];
     tgt.dispatchEvent(new w.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
     tgt.dispatchEvent(new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
-    check('drag-reorder moves row to top', rows()[0].dataset.name === lastName, rows()[0].dataset.name);
+    check('drag in due-date view: dropped expense takes the target rank, target moves down one', rankOfName(dragName) === tRank && rankOfName(targetName) === tRank + 1, `${dragName} ${dRank}->${rankOfName(dragName)}, ${targetName} ${tRank}->${rankOfName(targetName)}`);
+    check('rows stay in due-date order after a drag', rows()[0].dataset.name === targetName);
     check('copy/undo buttons shown after reorder', !$('btn-copy').hidden && !$('btn-order-reset').hidden);
+    $('btn-order-reset').click();
+    check('undo reorder restores the ranks', rankOfName(dragName) === dRank && rankOfName(targetName) === tRank);
 
-    // sort by due date
-    const dueRadio = d.querySelector('input[name=sort][value=due]');
-    dueRadio.checked = true; fire(dueRadio, 'change');
-    const dueCells = rows().map((r) => r.children[4].textContent.replace('overdue', '').trim()).filter(Boolean);
+    // due-date order, optional last
+    const dueCells = rows().map(dueOf).filter(Boolean);
     const firstFlex = dueCells.findIndex((t) => t.includes('As funds allow'));
     const flexAtEnd = firstFlex > 0 && dueCells.slice(firstFlex).every((t) => t.includes('As funds allow')) && dueCells.length - firstFlex >= 6;
-    check('optional bills show "As funds allow" and sort last by due date', flexAtEnd, dueCells.slice(-3).join(' | '));
+    check('optional bills show "As funds allow" and sort last', flexAtEnd, dueCells.slice(-3).join(' | '));
     const dues = dueCells.filter((t) => !t.includes('As funds allow'));
-    check('due-date sort: no funding line, rows not draggable', !d.querySelector('#priority tr.line-row') && !d.querySelector('#priority tr[draggable=true]'));
-    check('due-date sort keeps ranks visible', rows().every((r) => /^\d+$/.test(r.children[1].textContent.trim())));
+    check('ranks stay visible on every row', rows().every((r) => /^\d+$/.test(r.children[1].textContent.trim())));
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const keyed = dues.map((s) => months.indexOf(s.slice(0, 3)) * 100 + Number(s.match(/\d+/)[0]));
     const wraps = keyed.filter((k, i) => i && k < keyed[i - 1]).length;
-    check('due-date sort orders by next due', keyed.length > 5 && wraps <= 1, dues.join(' | '));
-    const prioRadio = d.querySelector('input[name=sort][value=priority]');
-    prioRadio.checked = true; fire(prioRadio, 'change');
-    $('btn-order-reset').click();
-    check('undo reorder restores', rows()[0].dataset.name === 'Rent - resident worker');
+    check('rows are ordered by due date', keyed.length > 5 && wraps <= 1, dues.join(' | '));
 
     d.querySelector('.tableview summary').click();
     const head = text(d.querySelector('#table-main tr'));

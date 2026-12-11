@@ -13,7 +13,7 @@ const todayStr = () => new Date().toLocaleDateString('en-CA'); // local date, YY
 
 const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
-  scenario: '', compare: '', loadedAt: null, timer: null, sort: 'priority', expired: false,
+  scenario: '', compare: '', loadedAt: null, timer: null, expired: false,
   horizon: 3, // months of bills shown in the Expenses table
   source: null, // optional loader that replaces Google (used by tests)
 };
@@ -126,8 +126,6 @@ function wire() {
   $('compare').addEventListener('change', (e) => { state.compare = e.target.value; render(); });
   $('horizon').addEventListener('change', (e) => { state.horizon = Number(e.target.value); render(); });
   $('btn-reset').addEventListener('click', () => { state.levers = emptyLevers(); state.scenario = ''; $('scenario').value = ''; syncControls(); render(); });
-  document.querySelectorAll('input[name=sort]').forEach((r) =>
-    r.addEventListener('change', () => { state.sort = document.querySelector('input[name=sort]:checked').value; render(); }));
   $('btn-order-reset').addEventListener('click', () => { state.levers.rankOverride = {}; render(); });
   $('btn-copy').addEventListener('click', () => {
     const rows = priorityOrder().map((n, i) => `${n}\t${i + 1}`).join('\n');
@@ -248,7 +246,6 @@ function renderCfo() {
 
 function renderExpenses(sim) {
   const L = state.levers;
-  const byDue = state.sort === 'due';
   const through = addMonths(state.today, state.horizon);
   const funds = fundsThrough(sim, state.ds.settings.localeBalance, through);
   const position = new Map(prioritySorted().map((e, i) => [e.name, i + 1]));
@@ -262,17 +259,18 @@ function renderExpenses(sim) {
   }
   const cmpPriority = (a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
   const dueKey = (x) => (x.kind === 'occ' ? x.r.item : x.e).required === false ? '9998' : x.due; // optional bills have no real due date
-  const cmpDue = (a, b) => (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : cmpPriority(a, b));
-  entries.sort(byDue ? cmpDue : cmpPriority);
+  entries.sort((a, b) => (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : cmpPriority(a, b)));
 
-  const fundsNote = `Bills due through ${longDate(through)}. Funds available over that time: ${money(funds)} (locale balance plus local giving and district help).`;
-  const allCovered = entries.every((x) => x.kind !== 'occ' || x.r.covered);
-  const billsTotal = entries.reduce((sum, x) => sum + (x.kind === 'occ' ? x.r.item.amount : 0), 0);
-  const billCount = entries.filter((x) => x.kind === 'occ').length;
-  const meaning = '"Funds" checks whether the total money through that date reaches the bill, and flags it when the week-by-week timing means it is paid after its due date (income arrives one Sunday at a time). Optional bills have no due date: they are paid as funds allow, after required bills due in the next 30 days.';
-  $('priority-hint').textContent = byDue
-    ? `Sorted by due date (optional bills, which have no due date, are last). ${fundsNote} ${meaning}`
-    : `Drag rows to try a different order (ranks in the sheet are not changed; use Copy ranks to paste a new order back). ${allCovered ? 'Every bill in this window is covered, so the funding line sits at the bottom.' : `The funding line is where ${money(funds)} runs out.`} ${fundsNote.replace(/ Funds available.*$/, '')} ${meaning}`;
+  const occ = entries.filter((x) => x.kind === 'occ');
+  const uncovered = occ.filter((x) => !x.r.covered);
+  const lineItem = occ.find((x) => x.r.lineBefore); // first bill, in priority order, that did not fit
+  const billsTotal = occ.reduce((sum, x) => sum + x.r.item.amount, 0);
+
+  $('priority-hint').textContent =
+    `Rows are in due-date order (optional bills have no due date, so they come last). Bills due through ${longDate(through)}; funds over that time: ${money(funds)} (locale balance plus local giving and district help). ` +
+    `The funding line is worked out in priority order: from rank 1 down, each bill is covered while the funds last, and a cheaper bill further down can still fit. Bills below the line are tinted red. ` +
+    `Drag a row onto another to rank it just above that one (ranks in the sheet are not changed; use Copy ranks to paste the new order back). ` +
+    `"Funds" also flags a covered bill that is paid after its due date because income arrives one Sunday at a time. Optional bills are paid as funds allow, after required bills due in the next 30 days.`;
 
   const seen = new Set();
   let rows = '';
@@ -281,19 +279,16 @@ function renderExpenses(sim) {
     seen.add(en.name);
     const off = en.kind === 'off';
     const e = off ? en.e : en.r.item.exp;
-    if (!byDue && en.kind === 'occ' && en.r.lineBefore) {
-      rows += `<tr class="line-row"><td colspan="10"><span>▼ Funding line: ${money(funds)} through ${esc(shortDate(through))} is used up here. Bills below are not covered (a cheaper one further down can still fit).</span></td></tr>`;
-    }
     const it = off ? null : en.r.item;
     const overdue = en.due < state.today && en.due !== '9999';
     // Covered = the money exists over the window. Timing = whether it is there on the due date.
     const coverage = off ? ''
-      : !en.r.covered ? '<span class="late">▲ Not covered</span>'
+      : !en.r.covered ? '<span class="late">▲ Below the line: not covered</span>'
       : !it.paidOn ? '<span class="late">◷ Covered, but not paid in 12 months</span>'
       : it.daysLate > 0 ? `<span class="late">◷ Covered, paid ${it.daysLate}d late (${esc(shortDate(it.paidOn))})</span>`
       : '<span class="ontime">✓ Covered</span>';
-    rows += `<tr class="${byDue ? '' : 'drag'} ${off ? 'off' : ''} ${first ? '' : 'repeat'}" ${byDue ? '' : 'draggable="true"'} data-name="${esc(en.name)}">
-      <td class="handle" aria-hidden="true">${byDue || !first ? '' : '⠿'}</td>
+    rows += `<tr class="drag ${off ? 'off' : ''} ${first ? '' : 'repeat'} ${!off && !en.r.covered ? 'below' : ''}" draggable="true" data-name="${esc(en.name)}">
+      <td class="handle" aria-hidden="true">⠿</td>
       <td class="num">${position.get(en.name)}</td>
       <td>${first ? `<input type="checkbox" data-toggle="${esc(en.name)}" ${off ? '' : 'checked'} aria-label="Include ${esc(en.name)}">` : ''}</td>
       <td>${esc(en.name)}${e.required ? '' : ' <span class="muted">(optional)</span>'}${isRecurringLabel(e)}</td>
@@ -305,9 +300,10 @@ function renderExpenses(sim) {
       <td>${off ? '' : payText(it)}</td></tr>`;
   }
   if (!rows) rows = '<tr><td colspan="10" class="muted">No bills due in this window.</td></tr>';
-  else if (!byDue && allCovered && billCount) {
-    // Nothing runs out in this window: still draw the line, below the last bill, with what is left over.
-    rows += `<tr class="line-row ok"><td colspan="10"><span>▲ Funding line: all ${billCount} bills due through ${esc(shortDate(through))} are covered. ${money(funds)} available vs ${money(billsTotal)} due, ${money(funds - billsTotal)} to spare.</span></td></tr>`;
+  else if (occ.length && !uncovered.length) {
+    rows += `<tr class="line-row ok"><td colspan="10"><span>▲ Funding line: all ${occ.length} bills due through ${esc(shortDate(through))} are covered. ${money(funds)} available vs ${money(billsTotal)} due, ${money(funds - billsTotal)} to spare.</span></td></tr>`;
+  } else if (occ.length) {
+    rows += `<tr class="line-row"><td colspan="10"><span>▼ Funding line: ${money(funds)} through ${esc(shortDate(through))} runs out at priority ${position.get(lineItem.name)} (${esc(lineItem.name)}). ${uncovered.length} ${uncovered.length === 1 ? 'bill is' : 'bills are'} below the line and not covered, tinted red above (a cheaper one can still fit).</span></td></tr>`;
   }
   $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th>Due</th><th class="num">Amount</th><th class="num">Running total</th><th>Funds</th><th>F-10</th><th>Projected payment</th></tr>` + rows;
   const reordered = Object.keys(L.rankOverride).length > 0;
