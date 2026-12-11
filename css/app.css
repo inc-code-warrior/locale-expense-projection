@@ -124,8 +124,8 @@ tr.line-row span { display: block; font-size: .75rem; color: var(--critical); pa
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg label:has(input:focus-visible) { outline: 2px solid var(--series-1); outline-offset: -2px; }
 .btns { align-items: center; flex-wrap: wrap; }
-tr.repeat td:not(:nth-child(5)):not(:nth-child(6)):not(:nth-child(7)):not(:nth-child(8)):not(:nth-child(10)) { color: var(--muted); }
-table.data td:nth-child(5), table.data td:nth-child(8), table.data td.num { white-space: nowrap; }
+tr.repeat td:not(:nth-child(5)):not(:nth-child(6)):not(:nth-child(7)):not(:nth-child(8)):not(:nth-child(9)) { color: var(--muted); }
+table.data td.num { white-space: nowrap; }
 tr.line-row.ok td { border-bottom-color: var(--good); }
 tr.line-row.ok span { color: var(--good); background: var(--good-bg); }
 
@@ -155,3 +155,9 @@ select { max-width: 100%; min-width: 0; }
 
 /* Bills below the funding line */
 tr.below td { background: var(--critical-bg); }
+
+/* Expenses grid: every column the same width (the drag handle stays narrow); scrolls sideways on a phone */
+#priority { table-layout: fixed; min-width: 980px; }
+#priority th, #priority td { overflow-wrap: anywhere; }
+#priority th { white-space: normal; }
+#priority th:first-child, #priority td:first-child { width: 28px; padding-left: .3rem; padding-right: .3rem; }

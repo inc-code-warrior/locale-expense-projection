@@ -14,7 +14,7 @@ const todayStr = () => new Date().toLocaleDateString('en-CA'); // local date, YY
 const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
   scenario: '', compare: '', loadedAt: null, timer: null, expired: false,
-  horizon: 3, // months of bills shown in the Expenses table
+  horizon: 2, // months of bills shown in the Expenses table
   source: null, // optional loader that replaces Google (used by tests)
 };
 
@@ -286,25 +286,27 @@ function renderExpenses(sim) {
       : !it.paidOn ? `<span class="late" title="${esc(tip)}">◷ Covered, but not paid in 12 months</span>`
       : it.daysLate > 0 ? `<span class="late" title="${esc(tip)}">◷ Covered, paid ${it.daysLate}d late (${esc(shortDate(it.paidOn))})</span>`
       : `<span class="ontime" title="${esc(tip)}">✓ Covered</span>`;
+    const balanceCell = off ? '' : it.paidOn ? `<span title="After paying on ${esc(shortDate(it.paidOn))}">${money(it.balanceAfter)}</span>` : '<span class="muted">–</span>';
     rows += `<tr class="drag ${off ? 'off' : ''} ${first ? '' : 'repeat'} ${!off && !en.r.covered ? 'below' : ''}" draggable="true" data-name="${esc(en.name)}">
       <td class="handle" aria-hidden="true">⠿</td>
       <td class="num">${position.get(en.name)}</td>
       <td>${first ? `<input type="checkbox" data-toggle="${esc(en.name)}" ${off ? '' : 'checked'} aria-label="Include ${esc(en.name)}">` : ''}</td>
       <td>${esc(en.name)}${e.required ? '' : ' <span class="muted">(optional)</span>'}${isRecurringLabel(e)}</td>
-      <td>${e.required === false ? '<span class="muted">As funds allow</span>' : `${en.due !== '9999' ? esc(shortDate(en.due)) : ''}${overdue ? ' <span class="late">overdue</span>' : ''}`}</td>
       <td class="num">${it ? money(it.amount) : money(e.estimatedAmount)}</td>
+      <td class="num">${balanceCell}</td>
+      <td>${e.required === false ? '<span class="muted">As funds allow</span>' : `${en.due !== '9999' ? esc(shortDate(en.due)) : ''}${overdue ? ' <span class="late">overdue</span>' : ''}`}</td>
+      <td>${off ? '' : payText(it)}</td>
       <td>${coverage}</td>
-      <td>${f10Badge(e)}</td>
-      <td>${off ? '' : payText(it)}</td></tr>`;
+      <td>${f10Badge(e)}</td></tr>`;
   }
-  if (!rows) rows = '<tr><td colspan="9" class="muted">No bills due in this window.</td></tr>';
+  if (!rows) rows = '<tr><td colspan="10" class="muted">No bills due in this window.</td></tr>';
   else if (occ.length && !uncovered.length) {
-    rows += `<tr class="line-row ok"><td colspan="9"><span>▲ All ${occ.length} bills due through ${esc(shortDate(through))} are covered by the money available on their due dates.</span></td></tr>`;
+    rows += `<tr class="line-row ok"><td colspan="10"><span>▲ All ${occ.length} bills due through ${esc(shortDate(through))} are covered by the money available on their due dates.</span></td></tr>`;
   } else if (occ.length) {
     const names = [...new Set(uncovered.map((x) => x.name))];
-    rows += `<tr class="line-row"><td colspan="9"><span>▼ ${uncovered.length} of ${occ.length} bills are not covered on their due dates (tinted red): ${names.slice(0, 4).map(esc).join(', ')}${names.length > 4 ? ', …' : ''}. Higher-ranked bills got the money first; a cheaper one further down can still be covered.</span></td></tr>`;
+    rows += `<tr class="line-row"><td colspan="10"><span>▼ ${uncovered.length} of ${occ.length} bills are not covered on their due dates (tinted red): ${names.slice(0, 4).map(esc).join(', ')}${names.length > 4 ? ', …' : ''}. Higher-ranked bills got the money first; a cheaper one further down can still be covered.</span></td></tr>`;
   }
-  $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th>Due</th><th class="num">Amount</th><th>Funds</th><th>F-10</th><th>Projected payment</th></tr>` + rows;
+  $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th class="num">Amount</th><th class="num">Balance after paid</th><th>Due</th><th>Projected payment</th><th>Funds</th><th>F-10 Status</th></tr>` + rows;
   const reordered = Object.keys(L.rankOverride).length > 0;
   $('btn-copy').hidden = $('btn-order-reset').hidden = !reordered;
 }

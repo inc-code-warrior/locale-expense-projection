@@ -293,3 +293,13 @@ test('a bill paid a few days late with no fee is not a late warning; 7+ days or 
   const fee = simulate(base([mk({ estimatedAmount: 300, nextDue: '2026-12-02', lateType: 'flat', lateAmount: 25, lateGrace: 0 })], 0), emptyLevers(), 3);
   assert.equal(fee.metrics.firstLate, '2026-12-02');
 });
+
+test('each paid bill records the locale balance right after it is paid', () => {
+  const ex = [mk({ name: 'A', rank: 1, estimatedAmount: 300, nextDue: '2026-12-02' }), mk({ name: 'B', rank: 2, estimatedAmount: 100, nextDue: '2026-12-02' }), mk({ name: 'C', rank: 3, estimatedAmount: 900, nextDue: '2026-12-02' })];
+  const sim = simulate(base(ex, 500), emptyLevers(), 2);
+  const by = Object.fromEntries(sim.items.map((i) => [i.name, i]));
+  assert.equal(by.A.balanceAfter, 200); // 500 - 300
+  assert.equal(by.B.balanceAfter, 100); // 200 - 100, same day, next in rank order
+  assert.equal(by.C.paidOn, '2026-12-06'); // $900 only fits after Sunday's $1,000
+  assert.equal(by.C.balanceAfter, 200); // 100 + 1000 - 900
+});

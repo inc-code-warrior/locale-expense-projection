@@ -305,6 +305,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
       const fee = lateFee(it.exp, it.amount, daysLate);
       if (cash >= it.amount + fee && (!it.flexible || keepsRequiredOnTime(it.amount + fee, day))) {
         cash -= it.amount + fee;
+        it.balanceAfter = cash; // locale balance right after this bill is paid
         weekPaid += it.amount + fee;
         it.paidOn = day; it.fee = fee; it.daysLate = Math.max(0, daysLate);
         unpaid.splice(i, 1);
