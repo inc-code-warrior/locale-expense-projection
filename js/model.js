@@ -247,6 +247,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
       if (moved) notBefore = moved; // dragged to a new spot in the Expenses grid
       if (gate && gate > notBefore) notBefore = gate;
       if (notBefore < asOf) notBefore = asOf;
+      if (flexible && notBefore < today) notBefore = today; // an optional bill that is still unpaid cannot have been paid in the past
       items.push({
         name: e.name, required: e.required, flexible, rank, due, amount,
         notBefore, exp: e, paidOn: null, fee: 0, daysLate: 0, owedTo: e.f10PaidBy && !e.f10Reimbursed ? e.f10PaidBy : null,
