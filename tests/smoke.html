@@ -198,17 +198,17 @@ f.addEventListener('load', async () => {
     };
     const dragName = 'Copier', targetName = 'PG&E';
     const tRank = rankOfName(targetName), dRank = rankOfName(dragName);
-    check('before a drag the grid is in due-date order and the back button is hidden', rows()[0].dataset.name === targetName && $('btn-due-order').hidden);
+    const orderBefore = names();
+    check('before a drag the grid is in due-date order and Undo is hidden', rows()[0].dataset.name === targetName && $('btn-order-reset').hidden);
     drag(dragName, targetName); // top half of PG&E: Copier goes just above it
-    const nm = names(), ranksDown = rows().map((r) => Number(r.children[1].textContent));
-    check('drag: the dropped row moves next to where it was dropped (just above PG&E)', nm.lastIndexOf(dragName) + 1 === nm.indexOf(targetName), nm.join(','));
-    check('drag: ranks now run top to bottom and Copier took PG&E\'s old rank', ranksDown.every((r, i) => !i || r >= ranksDown[i - 1]) && rankOfName(dragName) === tRank && rankOfName(targetName) === tRank + 1, `Copier ${dRank}->${rankOfName(dragName)}, PG&E ${tRank}->${rankOfName(targetName)}`);
-    check('drag: shows your order with a Back to due-date order button, plus copy/undo', !$('btn-due-order').hidden && !$('btn-copy').hidden && !$('btn-order-reset').hidden && /YOUR order/.test($('priority-hint').textContent));
-    check('drag: balances after paid and funds are recalculated down the list', rows().every((r) => /^(\$[\d,]+|–)$/.test(text(r.children[5]))) && /\d+ of \d+ bills|All \d+ bills/.test(text(d.querySelector('#priority tr.line-row'))));
-    $('btn-due-order').click();
-    check('Back to due-date order restores the calendar view but keeps the new ranks', rows()[0].dataset.name === targetName && rankOfName(dragName) === tRank && $('btn-due-order').hidden && !$('btn-order-reset').hidden);
+    const nm = names(), ranksNow = rows().map((r) => Number(r.children[1].textContent));
+    check('drag: the dropped row moves to just above where it was dropped', nm[0] === dragName && nm[1] === targetName, nm.slice(0, 3).join(','));
+    check('drag: the row count is unchanged and no other row moved (no extra recurring rows)', nm.length === orderBefore.length && nm.filter((n) => n !== dragName).join() === orderBefore.filter((n) => n !== dragName).join(), `${orderBefore.length}->${nm.length}`);
+    check('drag: Copier took PG&E\'s priority spot', rankOfName(dragName) === tRank && rankOfName(targetName) === tRank + 1, `Copier ${dRank}->${rankOfName(dragName)}`);
+    check('drag: only one Undo button (plus Copy ranks)', !$('btn-order-reset').hidden && !$('btn-copy').hidden && !$('btn-due-order'));
+    check('drag: balances after paid are recalculated', rows().every((r) => /^(\$[\d,]+|–)$/.test(text(r.children[5]))) && /\d+ of \d+ bills|All \d+ bills/.test(text(d.querySelector('#priority tr.line-row'))));
     $('btn-order-reset').click();
-    check('undo reorder restores the sheet ranks', rankOfName(dragName) === dRank && rankOfName(targetName) === tRank && $('btn-order-reset').hidden);
+    check('Undo restores the row order and the ranks', names().join() === orderBefore.join() && rankOfName(dragName) === dRank && rankOfName(targetName) === tRank && $('btn-order-reset').hidden);
 
     // dropping on the lower half of a row puts the expense just below it (so the last place is reachable)
     const lastName = 'Pew cushions'; // the lowest-ranked expense in the fixture

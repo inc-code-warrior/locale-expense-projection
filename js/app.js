@@ -15,7 +15,7 @@ const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
   scenario: '', compare: '', loadedAt: null, timer: null, expired: false,
   horizon: 2, // months of bills shown in the Expenses table
-  custom: false, // true after a drag: the grid shows rank order instead of due-date order
+  manualOrder: null, // row keys in the order left by drag and drop (null = due-date order)
   source: null, // optional loader that replaces Google (used by tests)
 };
 
@@ -126,9 +126,8 @@ function wire() {
   });
   $('compare').addEventListener('change', (e) => { state.compare = e.target.value; render(); });
   $('horizon').addEventListener('change', (e) => { state.horizon = Number(e.target.value); render(); });
-  $('btn-reset').addEventListener('click', () => { state.levers = emptyLevers(); state.custom = false; state.scenario = ''; $('scenario').value = ''; syncControls(); render(); });
-  $('btn-order-reset').addEventListener('click', () => { state.levers.rankOverride = {}; state.custom = false; render(); });
-  $('btn-due-order').addEventListener('click', () => { state.custom = false; render(); });
+  $('btn-reset').addEventListener('click', () => { state.levers = emptyLevers(); state.manualOrder = null; state.scenario = ''; $('scenario').value = ''; syncControls(); render(); });
+  $('btn-order-reset').addEventListener('click', () => { state.levers.rankOverride = {}; state.manualOrder = null; render(); });
   $('btn-copy').addEventListener('click', () => {
     const rows = priorityOrder().map((n, i) => `${n}\t${i + 1}`).join('\n');
     navigator.clipboard?.writeText(rows).then(() => { $('btn-copy').textContent = 'Copied'; setTimeout(() => ($('btn-copy').textContent = 'Copy ranks'), 1500); });
@@ -255,24 +254,36 @@ function renderExpenses(sim) {
 
   // One row per bill occurrence due in the window, plus a struck-through row for each switched-off
   // expense so it can be switched back on.
-  const entries = fundingLine(sim.items, (d) => fundsThrough(sim, balance, d), through).map((r) => ({ kind: 'occ', name: r.item.name, rank: r.item.rank, due: r.item.due, r }));
+  const entries = fundingLine(sim.items, (d) => fundsThrough(sim, balance, d), through).map((r) => ({ kind: 'occ', key: `${r.item.name}|${r.item.due}`, name: r.item.name, rank: r.item.rank, due: r.item.due, r }));
   for (const e of state.ds.expenses.filter((x) => L.disabled.includes(x.name))) {
-    entries.push({ kind: 'off', name: e.name, rank: rankOf(e), due: e.nextDue || '9999', e });
+    entries.push({ kind: 'off', key: `${e.name}|off`, name: e.name, rank: rankOf(e), due: e.nextDue || '9999', e });
   }
   const cmpPriority = (a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
   const dueKey = (x) => (x.kind === 'occ' ? x.r.item : x.e).required === false ? '9998' : x.due; // optional bills have no real due date
-  if (state.custom) entries.sort(cmpPriority); // after a drag: your order, top pays first
-  else entries.sort((a, b) => (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : cmpPriority(a, b)));
+  entries.sort((a, b) => (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : cmpPriority(a, b)));
+  if (state.manualOrder) {
+    // Keep the order left by drag and drop. A row it has never seen (new month, other window) goes
+    // right after the row that precedes it in due-date order, so nothing else is reshuffled.
+    const have = new Set(entries.map((x) => x.key));
+    const order = state.manualOrder.filter((k) => have.has(k));
+    const placed = new Set(order);
+    let prev = null;
+    for (const x of entries) {
+      if (placed.has(x.key)) { prev = x.key; continue; }
+      order.splice(prev === null ? 0 : order.indexOf(prev) + 1, 0, x.key);
+      placed.add(x.key); prev = x.key;
+    }
+    const at = new Map(order.map((k, i) => [k, i]));
+    entries.sort((a, b) => at.get(a.key) - at.get(b.key));
+  }
 
   const occ = entries.filter((x) => x.kind === 'occ');
   const uncovered = occ.filter((x) => !x.r.covered);
 
   $('priority-hint').textContent =
-    (state.custom
-      ? `Showing YOUR order: top pays first, so the Rank numbers run down the list and Balance after paid, Projected payment and Funds are recalculated in that order (bills due through ${longDate(through)}). Click Back to due-date order for the calendar view. `
-      : `Rows are in due-date order (optional bills have no due date, so they come last), for bills due through ${longDate(through)}. `) +
+    `Rows are in due-date order (optional bills have no due date, so they come last), for bills due through ${longDate(through)}. A row you drag stays where you drop it; Undo puts everything back. ` +
     `"Funds" checks each bill on its own due date: is there enough money by then (locale balance plus giving and district help received through that date), after the bills that outrank it and are due by then? Hover a row's Funds cell for the numbers. ` +
-    `Rank decides who gets the money first when it is tight; a cheaper bill can still fit after one that did not. Drag a row onto the top half of another to rank it just above that one, or the bottom half to rank it just below (ranks in the sheet are not changed; use Copy ranks to paste the new order back). ` +
+    `Rank decides who gets the money first when it is tight; a cheaper bill can still fit after one that did not. Drag a row onto the top half of another to move it just above that row and rank its expense just above that one, or the bottom half for just below (ranks in the sheet are not changed; use Copy ranks to paste the new order back). ` +
     `Funds also flags a covered bill that is paid after its due date because income arrives one Sunday at a time. Optional bills are checked at the end of their month and paid as funds allow, after required bills due in the next 30 days.`;
 
   const seen = new Set();
@@ -292,7 +303,7 @@ function renderExpenses(sim) {
       : it.daysLate > 0 ? `<span class="late" title="${esc(tip)} Paid ${esc(shortDate(it.paidOn))}.">◷ Covered, paid ${it.daysLate}d late</span>`
       : `<span class="ontime" title="${esc(tip)}">✓ Covered</span>`;
     const balanceCell = off ? '' : it.paidOn ? `<span title="After paying on ${esc(shortDate(it.paidOn))}">${money(it.balanceAfter)}</span>` : '<span class="muted">–</span>';
-    rows += `<tr class="drag ${off ? 'off' : ''} ${first ? '' : 'repeat'} ${!off && !en.r.covered ? 'below' : ''}" draggable="true" data-name="${esc(en.name)}">
+    rows += `<tr class="drag ${off ? 'off' : ''} ${first ? '' : 'repeat'} ${!off && !en.r.covered ? 'below' : ''}" draggable="true" data-name="${esc(en.name)}" data-key="${esc(en.key)}">
       <td class="handle" aria-hidden="true">⠿</td>
       <td class="num">${position.get(en.name)}</td>
       <td>${first ? `<input type="checkbox" data-toggle="${esc(en.name)}" ${off ? '' : 'checked'} aria-label="Include ${esc(en.name)}">` : ''}</td>
@@ -312,9 +323,8 @@ function renderExpenses(sim) {
     rows += `<tr class="line-row"><td colspan="11"><span>▼ ${uncovered.length} of ${occ.length} bills are not covered on their due dates (tinted red): ${names.slice(0, 4).map(esc).join(', ')}${names.length > 4 ? ', …' : ''}. Higher-ranked bills got the money first; a cheaper one further down can still be covered.</span></td></tr>`;
   }
   $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th class="num">Amount</th><th class="num">Balance after paid</th><th>Due</th><th>Projected payment</th><th>Funds</th><th>F-10 Status</th><th class="fill"></th></tr>` + rows;
-  const reordered = Object.keys(L.rankOverride).length > 0;
-  $('btn-copy').hidden = $('btn-order-reset').hidden = !reordered;
-  $('btn-due-order').hidden = !state.custom;
+  $('btn-copy').hidden = !Object.keys(L.rankOverride).length;
+  $('btn-order-reset').hidden = !Object.keys(L.rankOverride).length && !state.manualOrder;
 }
 
 const isRecurringLabel = (e) => (e.frequency && e.frequency !== 'one-time' ? ` <span class="muted">· ${esc(e.frequency)}</span>` : '');
@@ -342,29 +352,41 @@ function renderCompare(input) {
 
 function wirePriority() {
   const t = $('priority');
-  let dragName = null;
+  let drag = null; // {key, name}
   const clear = () => t.querySelectorAll('.over-top, .over-bottom').forEach((x) => x.classList.remove('over-top', 'over-bottom'));
   const lowerHalf = (e, tr) => { const r = tr.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
-  t.addEventListener('dragstart', (e) => { const tr = e.target.closest('tr[data-name]'); if (!tr) return; dragName = tr.dataset.name; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragName); });
+  t.addEventListener('dragstart', (e) => {
+    const tr = e.target.closest('tr[data-name]');
+    if (!tr) return;
+    drag = { key: tr.dataset.key, name: tr.dataset.name };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', drag.name);
+  });
   t.addEventListener('dragover', (e) => {
     const tr = e.target.closest('tr[data-name]');
-    if (!tr || !dragName) return;
+    if (!tr || !drag) return;
     e.preventDefault();
     clear();
     tr.classList.add(lowerHalf(e, tr) ? 'over-bottom' : 'over-top');
   });
   t.addEventListener('dragleave', (e) => { if (!t.contains(e.relatedTarget)) clear(); });
-  t.addEventListener('dragend', () => { dragName = null; clear(); });
+  t.addEventListener('dragend', () => { drag = null; clear(); });
   t.addEventListener('drop', (e) => {
     const tr = e.target.closest('tr[data-name]');
-    if (!tr || !dragName || tr.dataset.name === dragName) { dragName = null; clear(); return; }
+    if (!tr || !drag || tr.dataset.key === drag.key) { drag = null; clear(); return; }
     e.preventDefault();
     const after = lowerHalf(e, tr);
-    const order = priorityOrder().filter((n) => n !== dragName);
-    order.splice(order.indexOf(tr.dataset.name) + (after ? 1 : 0), 0, dragName);
-    state.levers.rankOverride = Object.fromEntries(order.map((n, i) => [n, i + 1]));
-    state.custom = true; // show the new order: the dragged row moves to where it was dropped
-    dragName = null;
+    // 1) the dragged row moves to where it was dropped; every other row keeps its place
+    const keys = [...t.querySelectorAll('tr[data-key]')].map((r) => r.dataset.key).filter((k) => k !== drag.key);
+    keys.splice(keys.indexOf(tr.dataset.key) + (after ? 1 : 0), 0, drag.key);
+    state.manualOrder = keys;
+    // 2) its expense takes the priority spot next to the expense it was dropped on
+    if (tr.dataset.name !== drag.name) {
+      const order = priorityOrder().filter((n) => n !== drag.name);
+      order.splice(order.indexOf(tr.dataset.name) + (after ? 1 : 0), 0, drag.name);
+      state.levers.rankOverride = Object.fromEntries(order.map((n, i) => [n, i + 1]));
+    }
+    drag = null;
     clear();
     render();
   });
