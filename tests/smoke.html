@@ -184,28 +184,40 @@ f.addEventListener('load', async () => {
     check('toggle off strikes row', !!d.querySelector('#priority tr.off'));
     $('btn-reset').click();
 
-    // drag reorder in the due-date view: drop Copier (rank 10) on the first row (earliest due) and it takes that rank
+    // drag and drop: the row moves to where it is dropped and everything below recalculates
     const rows = () => [...d.querySelectorAll('#priority tr[data-name]')];
     const rankOfName = (n) => Number(rows().find((r) => r.dataset.name === n).children[1].textContent);
-    const targetName = rows()[0].dataset.name, dragName = 'Copier';
+    const names = () => rows().map((r) => r.dataset.name);
+    const drag = (from, to, lowerHalf = false) => {
+      const dt = new w.DataTransfer();
+      rows().find((r) => r.dataset.name === from).dispatchEvent(new w.DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      const tgt = rows().find((r) => r.dataset.name === to), box = tgt.getBoundingClientRect();
+      const y = lowerHalf ? box.bottom - 2 : box.top + 2;
+      tgt.dispatchEvent(new w.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+      tgt.dispatchEvent(new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+    };
+    const dragName = 'Copier', targetName = 'PG&E';
     const tRank = rankOfName(targetName), dRank = rankOfName(dragName);
-    const dt = new w.DataTransfer();
-    rows().find((r) => r.dataset.name === dragName).dispatchEvent(new w.DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
-    const tgt = rows()[0];
-    tgt.dispatchEvent(new w.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
-    tgt.dispatchEvent(new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
-    check('drag in due-date view: dropped expense takes the target rank, target moves down one', rankOfName(dragName) === tRank && rankOfName(targetName) === tRank + 1, `${dragName} ${dRank}->${rankOfName(dragName)}, ${targetName} ${tRank}->${rankOfName(targetName)}`);
-    check('rows stay in due-date order after a drag', rows()[0].dataset.name === targetName);
-    check('copy/undo buttons shown after reorder', !$('btn-copy').hidden && !$('btn-order-reset').hidden);
+    check('before a drag the grid is in due-date order and the back button is hidden', rows()[0].dataset.name === targetName && $('btn-due-order').hidden);
+    drag(dragName, targetName); // top half of PG&E: Copier goes just above it
+    const nm = names(), ranksDown = rows().map((r) => Number(r.children[1].textContent));
+    check('drag: the dropped row moves next to where it was dropped (just above PG&E)', nm.lastIndexOf(dragName) + 1 === nm.indexOf(targetName), nm.join(','));
+    check('drag: ranks now run top to bottom and Copier took PG&E\'s old rank', ranksDown.every((r, i) => !i || r >= ranksDown[i - 1]) && rankOfName(dragName) === tRank && rankOfName(targetName) === tRank + 1, `Copier ${dRank}->${rankOfName(dragName)}, PG&E ${tRank}->${rankOfName(targetName)}`);
+    check('drag: shows your order with a Back to due-date order button, plus copy/undo', !$('btn-due-order').hidden && !$('btn-copy').hidden && !$('btn-order-reset').hidden && /YOUR order/.test($('priority-hint').textContent));
+    check('drag: balances after paid and funds are recalculated down the list', rows().every((r) => /^(\$[\d,]+|–)$/.test(text(r.children[5]))) && /\d+ of \d+ bills|All \d+ bills/.test(text(d.querySelector('#priority tr.line-row'))));
+    $('btn-due-order').click();
+    check('Back to due-date order restores the calendar view but keeps the new ranks', rows()[0].dataset.name === targetName && rankOfName(dragName) === tRank && $('btn-due-order').hidden && !$('btn-order-reset').hidden);
     $('btn-order-reset').click();
-    check('undo reorder restores the ranks', rankOfName(dragName) === dRank && rankOfName(targetName) === tRank);
+    check('undo reorder restores the sheet ranks', rankOfName(dragName) === dRank && rankOfName(targetName) === tRank && $('btn-order-reset').hidden);
+
+    // dropping on the lower half of a row puts the expense just below it (so the last place is reachable)
+    const lastName = 'Pew cushions'; // the lowest-ranked expense in the fixture
+    drag(targetName, lastName, true);
+    check('drop on the lower half puts the row last (PG&E below ' + lastName + ')', rows().at(-1).dataset.name === targetName && rankOfName(targetName) === rankOfName(lastName) + 1, names().slice(-4).join(','));
+    $('btn-order-reset').click();
 
     // rank decides who gets the money: rank Water - outdoor above PG&E and the $35 Water - indoor loses out instead
-    const dt2 = new w.DataTransfer();
-    rows().find((r) => r.dataset.name === 'Water - outdoor').dispatchEvent(new w.DragEvent('dragstart', { bubbles: true, dataTransfer: dt2 }));
-    const pg = rows().find((r) => r.dataset.name === 'PG&E');
-    pg.dispatchEvent(new w.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt2 }));
-    pg.dispatchEvent(new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt2 }));
+    drag('Water - outdoor', targetName);
     const nowTinted = [...new Set([...d.querySelectorAll('#priority tr.below')].map((r) => r.dataset.name))];
     check('re-ranking changes who is covered (Water - outdoor now wins, Water - indoor is short)', nowTinted.includes('Water - indoor') && !nowTinted.includes('Water - outdoor'), nowTinted.join(', '));
     $('btn-order-reset').click();

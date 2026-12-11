@@ -15,6 +15,7 @@ const state = {
   ds: null, baseline: null, levers: emptyLevers(), today: todayStr(), asOf: null,
   scenario: '', compare: '', loadedAt: null, timer: null, expired: false,
   horizon: 2, // months of bills shown in the Expenses table
+  custom: false, // true after a drag: the grid shows rank order instead of due-date order
   source: null, // optional loader that replaces Google (used by tests)
 };
 
@@ -125,8 +126,9 @@ function wire() {
   });
   $('compare').addEventListener('change', (e) => { state.compare = e.target.value; render(); });
   $('horizon').addEventListener('change', (e) => { state.horizon = Number(e.target.value); render(); });
-  $('btn-reset').addEventListener('click', () => { state.levers = emptyLevers(); state.scenario = ''; $('scenario').value = ''; syncControls(); render(); });
-  $('btn-order-reset').addEventListener('click', () => { state.levers.rankOverride = {}; render(); });
+  $('btn-reset').addEventListener('click', () => { state.levers = emptyLevers(); state.custom = false; state.scenario = ''; $('scenario').value = ''; syncControls(); render(); });
+  $('btn-order-reset').addEventListener('click', () => { state.levers.rankOverride = {}; state.custom = false; render(); });
+  $('btn-due-order').addEventListener('click', () => { state.custom = false; render(); });
   $('btn-copy').addEventListener('click', () => {
     const rows = priorityOrder().map((n, i) => `${n}\t${i + 1}`).join('\n');
     navigator.clipboard?.writeText(rows).then(() => { $('btn-copy').textContent = 'Copied'; setTimeout(() => ($('btn-copy').textContent = 'Copy ranks'), 1500); });
@@ -259,15 +261,18 @@ function renderExpenses(sim) {
   }
   const cmpPriority = (a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
   const dueKey = (x) => (x.kind === 'occ' ? x.r.item : x.e).required === false ? '9998' : x.due; // optional bills have no real due date
-  entries.sort((a, b) => (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : cmpPriority(a, b)));
+  if (state.custom) entries.sort(cmpPriority); // after a drag: your order, top pays first
+  else entries.sort((a, b) => (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : cmpPriority(a, b)));
 
   const occ = entries.filter((x) => x.kind === 'occ');
   const uncovered = occ.filter((x) => !x.r.covered);
 
   $('priority-hint').textContent =
-    `Rows are in due-date order (optional bills have no due date, so they come last), for bills due through ${longDate(through)}. ` +
+    (state.custom
+      ? `Showing YOUR order: top pays first, so the Rank numbers run down the list and Balance after paid, Projected payment and Funds are recalculated in that order (bills due through ${longDate(through)}). Click Back to due-date order for the calendar view. `
+      : `Rows are in due-date order (optional bills have no due date, so they come last), for bills due through ${longDate(through)}. `) +
     `"Funds" checks each bill on its own due date: is there enough money by then (locale balance plus giving and district help received through that date), after the bills that outrank it and are due by then? Hover a row's Funds cell for the numbers. ` +
-    `Rank decides who gets the money first when it is tight; a cheaper bill can still fit after one that did not. Drag a row onto another to rank it just above that one (ranks in the sheet are not changed; use Copy ranks to paste the new order back). ` +
+    `Rank decides who gets the money first when it is tight; a cheaper bill can still fit after one that did not. Drag a row onto the top half of another to rank it just above that one, or the bottom half to rank it just below (ranks in the sheet are not changed; use Copy ranks to paste the new order back). ` +
     `Funds also flags a covered bill that is paid after its due date because income arrives one Sunday at a time. Optional bills are checked at the end of their month and paid as funds allow, after required bills due in the next 30 days.`;
 
   const seen = new Set();
@@ -309,6 +314,7 @@ function renderExpenses(sim) {
   $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th class="num">Amount</th><th class="num">Balance after paid</th><th>Due</th><th>Projected payment</th><th>Funds</th><th>F-10 Status</th><th class="fill"></th></tr>` + rows;
   const reordered = Object.keys(L.rankOverride).length > 0;
   $('btn-copy').hidden = $('btn-order-reset').hidden = !reordered;
+  $('btn-due-order').hidden = !state.custom;
 }
 
 const isRecurringLabel = (e) => (e.frequency && e.frequency !== 'one-time' ? ` <span class="muted">· ${esc(e.frequency)}</span>` : '');
@@ -337,17 +343,29 @@ function renderCompare(input) {
 function wirePriority() {
   const t = $('priority');
   let dragName = null;
+  const clear = () => t.querySelectorAll('.over-top, .over-bottom').forEach((x) => x.classList.remove('over-top', 'over-bottom'));
+  const lowerHalf = (e, tr) => { const r = tr.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
   t.addEventListener('dragstart', (e) => { const tr = e.target.closest('tr[data-name]'); if (!tr) return; dragName = tr.dataset.name; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragName); });
-  t.addEventListener('dragover', (e) => { const tr = e.target.closest('tr[data-name]'); if (!tr || !dragName) return; e.preventDefault(); t.querySelectorAll('.over').forEach((x) => x.classList.remove('over')); tr.classList.add('over'); });
-  t.addEventListener('dragleave', (e) => e.target.closest('tr')?.classList.remove('over'));
+  t.addEventListener('dragover', (e) => {
+    const tr = e.target.closest('tr[data-name]');
+    if (!tr || !dragName) return;
+    e.preventDefault();
+    clear();
+    tr.classList.add(lowerHalf(e, tr) ? 'over-bottom' : 'over-top');
+  });
+  t.addEventListener('dragleave', (e) => { if (!t.contains(e.relatedTarget)) clear(); });
+  t.addEventListener('dragend', () => { dragName = null; clear(); });
   t.addEventListener('drop', (e) => {
     const tr = e.target.closest('tr[data-name]');
-    if (!tr || !dragName || tr.dataset.name === dragName) { dragName = null; return; }
+    if (!tr || !dragName || tr.dataset.name === dragName) { dragName = null; clear(); return; }
     e.preventDefault();
+    const after = lowerHalf(e, tr);
     const order = priorityOrder().filter((n) => n !== dragName);
-    order.splice(order.indexOf(tr.dataset.name), 0, dragName);
+    order.splice(order.indexOf(tr.dataset.name) + (after ? 1 : 0), 0, dragName);
     state.levers.rankOverride = Object.fromEntries(order.map((n, i) => [n, i + 1]));
+    state.custom = true; // show the new order: the dragged row moves to where it was dropped
     dragName = null;
+    clear();
     render();
   });
   t.addEventListener('change', (e) => {

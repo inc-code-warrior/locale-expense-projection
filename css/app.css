@@ -101,7 +101,9 @@ table.data { border-collapse: collapse; width: 100%; font-size: .88rem; }
 table.data th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: .78rem; padding: .35rem .6rem; border-bottom: 1px solid var(--axis); white-space: nowrap; }
 table.data td { padding: .4rem .6rem; border-bottom: 1px solid var(--grid); vertical-align: middle; }
 table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
-tr.drag { cursor: grab; } tr.drag.over { outline: 2px solid var(--series-1); outline-offset: -2px; }
+tr.drag { cursor: grab; }
+tr.drag.over-top td { box-shadow: inset 0 3px 0 var(--series-1); }
+tr.drag.over-bottom td { box-shadow: inset 0 -3px 0 var(--series-1); }
 tr.off td { opacity: .45; text-decoration: line-through; }
 tr.line-row td { padding: 0; border-bottom: 2px solid var(--critical); }
 tr.line-row span { display: block; font-size: .75rem; color: var(--critical); padding: .15rem .6rem; background: var(--critical-bg); }
