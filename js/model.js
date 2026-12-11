@@ -175,6 +175,7 @@ export const emptyLevers = () => ({
   districtHelp: [],       // [{amount, type: 'one-time'|'monthly', start, end}]
   delays: {},             // {expenseName: days to hold payment}
   rankOverride: {},       // {expenseName: rank}
+  moves: {},              // {`name|due`: date} a dragged bill becomes payable from this date
   extraExpenses: [],      // hypothetical new expenses
 });
 
@@ -242,6 +243,8 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
     const flexible = e.required === false;
     for (const due of occurrences(flexible ? { ...e, nextDue: asOf } : e, endDay)) {
       let notBefore = addDays(due, delay);
+      const moved = levers.moves?.[`${e.name}|${due}`];
+      if (moved) notBefore = moved; // dragged to a new spot in the Expenses grid
       if (gate && gate > notBefore) notBefore = gate;
       if (notBefore < asOf) notBefore = asOf;
       items.push({

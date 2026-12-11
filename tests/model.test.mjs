@@ -303,3 +303,16 @@ test('each paid bill records the locale balance right after it is paid', () => {
   assert.equal(by.C.paidOn, '2026-12-06'); // $900 only fits after Sunday's $1,000
   assert.equal(by.C.balanceAfter, 200); // 100 + 1000 - 900
 });
+
+test('a dragged bill (levers.moves) is payable only from its new date and nothing else shifts', () => {
+  const a = mk({ name: 'A', rank: 1, estimatedAmount: 100, nextDue: '2026-12-02' });
+  const b = mk({ name: 'B', rank: 2, estimatedAmount: 100, nextDue: '2026-12-03' });
+  const plain = simulate(base([a, b], 1000), emptyLevers(), 2);
+  const moved = simulate(base([a, b], 1000), { ...emptyLevers(), moves: { 'A|2026-12-02': '2026-12-10' } }, 2);
+  const p = Object.fromEntries(plain.items.filter((i) => i.due < '2026-12-20').map((i) => [i.name, i]));
+  const m = Object.fromEntries(moved.items.filter((i) => i.due < '2026-12-20').map((i) => [i.name, i]));
+  assert.equal(p.A.paidOn, '2026-12-02');
+  assert.equal(m.A.paidOn, '2026-12-10');
+  assert.equal(m.B.paidOn, p.B.paidOn); // untouched row keeps its date
+  assert.equal(m.B.balanceAfter, p.B.balanceAfter + 100); // A had not been paid yet when B was paid
+});
