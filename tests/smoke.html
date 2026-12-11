@@ -216,6 +216,15 @@ f.addEventListener('load', async () => {
     check('drop on the lower half puts the row last (PG&E below ' + lastName + ')', rows().at(-1).dataset.name === targetName && rankOfName(targetName) === rankOfName(lastName) + 1, names().slice(-4).join(','));
     $('btn-order-reset').click();
 
+    // dropping recalculates the balance after paid for the moved row and the rows below it
+    const balOf = (r) => text(r.children[5]);
+    const balsBefore = rows().map(balOf);
+    drag('Water - outdoor', targetName);
+    const balsAfter = rows().map(balOf);
+    check('drag: balance after paid changes for the moved row and the rows below it', rows()[0].dataset.name === 'Water - outdoor' && balsAfter[0] !== balsBefore[rows().findIndex((r) => r.dataset.name === 'Water - outdoor')] && balsAfter[1] !== balsBefore[0], balsBefore.slice(0, 4).join(' ') + ' -> ' + balsAfter.slice(0, 4).join(' '));
+    $('btn-order-reset').click();
+    check('undo restores the balances', rows().map(balOf).join() === balsBefore.join());
+
     // rank decides who gets the money: rank Water - outdoor above PG&E and the $35 Water - indoor loses out instead
     drag('Water - outdoor', targetName);
     const nowTinted = [...new Set([...d.querySelectorAll('#priority tr.below')].map((r) => r.dataset.name))];

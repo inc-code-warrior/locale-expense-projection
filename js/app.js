@@ -3,7 +3,7 @@ import { initAuth, getToken, signOut, signedIn, signedInBefore } from './auth.js
 import { fetchSheetValues, buildDataset } from './data.js';
 import {
   computeBaseline, simulate, monthlySummary, emptyLevers, fundingLine, fundsThrough, f10Status,
-  addMonths, diffDays, LATE_NOTICE_DAYS,
+  addMonths, addDays, diffDays, LATE_NOTICE_DAYS,
 } from './model.js';
 import { monthlyChart, monthName, money, shortDate, longDate, esc } from './charts.js';
 
@@ -277,11 +277,32 @@ function renderExpenses(sim) {
     entries.sort((a, b) => at.get(a.key) - at.get(b.key));
   }
 
+  if (state.manualOrder) {
+    // Replay in the order shown: the top row is paid first, each next row is paid once its due date has
+    // come and the money is there after the rows above it. This recalculates balance after paid,
+    // projected payment and funds for every row from the drop point down (late fees are not replayed).
+    let spent = 0, last = sim.firstDay;
+    for (const en of entries) {
+      if (en.kind !== 'occ') continue;
+      const it = en.r.item;
+      const due = it.flexible ? addMonths(it.due, 1) : it.due;
+      const dueFunds = fundsThrough(sim, balance, due);
+      let day = due > last ? due : last, paid = null;
+      for (let guard = 0; guard < 800 && day <= sim.lastDay; guard++, day = addDays(day, 1)) {
+        if (fundsThrough(sim, balance, day) - spent >= it.amount - 0.005) { paid = day; break; }
+      }
+      const covered = dueFunds - spent >= it.amount - 0.005;
+      const item = { ...it, paidOn: paid, daysLate: paid && !it.flexible ? Math.max(0, diffDays(paid, it.due)) : 0, fee: 0, balanceAfter: paid ? fundsThrough(sim, balance, paid) - spent - it.amount : null };
+      en.r = { item, covered, available: dueFunds, claimed: spent, shortBy: covered ? 0 : spent + it.amount - dueFunds };
+      if (paid) { spent += it.amount; last = paid; }
+    }
+  }
+
   const occ = entries.filter((x) => x.kind === 'occ');
   const uncovered = occ.filter((x) => !x.r.covered);
 
   $('priority-hint').textContent =
-    `Rows are in due-date order (optional bills have no due date, so they come last), for bills due through ${longDate(through)}. A row you drag stays where you drop it; Undo puts everything back. ` +
+    `Rows are in due-date order (optional bills have no due date, so they come last), for bills due through ${longDate(through)}. A row you drag stays where you drop it and the rows are then paid top to bottom in the order shown (Balance after paid, Projected payment and Funds are recalculated from that order; late fees are not); Undo puts everything back. ` +
     `"Funds" checks each bill on its own due date: is there enough money by then (locale balance plus giving and district help received through that date), after the bills that outrank it and are due by then? Hover a row's Funds cell for the numbers. ` +
     `Rank decides who gets the money first when it is tight; a cheaper bill can still fit after one that did not. Drag a row onto the top half of another to move it just above that row and rank its expense just above that one, or the bottom half for just below (ranks in the sheet are not changed; use Copy ranks to paste the new order back). ` +
     `Funds also flags a covered bill that is paid after its due date because income arrives one Sunday at a time. Optional bills are checked at the end of their month and paid as funds allow, after required bills due in the next 30 days.`;
