@@ -59,6 +59,11 @@ f.addEventListener('load', async () => {
     check('no demo banner or sample-data wording', !d.body.textContent.includes('sample data') && !d.body.textContent.includes('Sample data'));
     check('app says "Locale balance", never "Cash on hand"', d.body.textContent.includes('Locale balance') && !d.body.textContent.includes('Cash on hand'));
 
+    // layout: six tiles in 2 rows of 3; levers to the right of the chart
+    const tileRows = () => { const m = new Map(); for (const k of d.querySelectorAll('#kpis .kpi')) { const t = Math.round(k.getBoundingClientRect().top); m.set(t, (m.get(t) || 0) + 1); } return [...m.values()]; };
+    check('six tiles are 2 rows of 3, none alone on a row', tileRows().join() === '3,3', tileRows().join());
+    check('levers panel is to the right of the chart', d.querySelector('.levers').getBoundingClientRect().left >= $('chart-main').getBoundingClientRect().right - 1);
+
     // monthly income and bills
     check('6 KPI tiles', d.querySelectorAll('#kpis .kpi').length === 6);
     const income = text(tile(/Income per month/)), bills = text(tile(/Bills per month/));
@@ -94,9 +99,16 @@ f.addEventListener('load', async () => {
     check('recurring expense shows one row per month (3-month default)', occ('Rent - resident worker') === 3, `x${occ('Rent - resident worker')}`);
     check('all ten expenses listed', ['Rent - resident minister', 'Chapel insurance', 'Pastoral insurance', 'PG&E', 'Water - indoor', 'Water - outdoor', 'Garbage', 'Internet', 'Copier'].every((n) => occ(n) >= 3));
     check('approved F-10 badges shown', pri().includes('Approved'));
-    check('funding line is drawn at the bottom when everything is covered',
-      !!d.querySelector('#priority tr.line-row.ok') && !d.querySelector('#priority tr.line-row:not(.ok)') && pri().includes('to spare'));
-    check('only covered rows when funds are enough', pri().includes('✓ Covered') && !pri().includes('not covered') && !d.querySelector('#priority tr.below'));
+    check('no Running total column', !/Running total/.test(text($('priority'))) && d.querySelectorAll('#priority tr:first-child th').length === 9);
+    // Funds are checked on each due date: with $500 on hand at Dec 9 and no money arriving before Dec 15,
+    // PG&E ($400) and Water - indoor ($35) fit but Water - outdoor ($240) does not.
+    const tinted = [...d.querySelectorAll('#priority tr.below')].map((r) => r.dataset.name);
+    check('default data: only Water - outdoor (Dec 15) is not covered by its due date', tinted.length === 1 && tinted[0] === 'Water - outdoor', tinted.join(', '));
+    const notCovered = d.querySelector('#priority tr.below');
+    check('not-covered row says how short it is and explains the numbers on hover', /Not covered by due date \(short \$\d+\)/.test(text(notCovered)) && /available by .*already needed/.test(notCovered.querySelector('[title]').title), text(notCovered).slice(0, 90));
+    const summary = d.querySelector('#priority tr.line-row');
+    check('summary row at the bottom counts the uncovered bills', /^▼ 1 of \d+ bills are not covered on their due dates/.test(text(summary)), text(summary).slice(0, 80));
+    check('covered rows still say Covered', pri().includes('✓ Covered'));
 
     // the grid sizes to its rows: no inner scrollbar, and taller for 12 months than for 1
     const grid = d.querySelector('#priority').closest('.scroll');
@@ -118,12 +130,11 @@ f.addEventListener('load', async () => {
     const dueOf = (r) => r.children[4].textContent.replace('overdue', '').trim();
     $('in-part').value = 20; fire($('in-part'));
     const below = [...d.querySelectorAll('#priority tr.below')];
-    const lineRow = d.querySelector('#priority tr.line-row:not(.ok)');
-    check('when funds run short, bills below the line are tinted and the line row says where money runs out',
-      below.length > 0 && !!lineRow && !d.querySelector('#priority tr.line-row.ok') && /runs out at priority \d+/.test(lineRow.textContent) && below.every((r) => /not covered/.test(r.textContent)), lineRow ? text(lineRow).slice(0, 110) : 'no line row');
-    const firstBelowRank = Math.min(...below.map((r) => Number(r.children[1].textContent)));
-    const lowerRanked = rowsNow().filter((r) => Number(r.children[1].textContent) < firstBelowRank);
-    check('every bill ranked above the line is covered (the line is worked out in priority order)', lowerRanked.length > 0 && lowerRanked.every((r) => !r.classList.contains('below')), `first uncovered rank ${firstBelowRank}`);
+    const lineRow = d.querySelector('#priority tr.line-row');
+    check('when funds run short many more bills are tinted and the summary row counts them',
+      below.length > 8 && !!lineRow && !lineRow.classList.contains('ok') && new RegExp(`^▼ ${below.length} of \\d+ bills are not covered`).test(text(lineRow)) && below.every((r) => /Not covered by due date/.test(r.textContent)), text(lineRow).slice(0, 100));
+    const firstDue = rowsNow()[0];
+    check('the earliest bill (PG&E, Dec 12) is still covered by the $500 on hand', firstDue.dataset.name === 'PG&E' && !firstDue.classList.contains('below'));
     const duesNow = rowsNow().map(dueOf).filter((t) => t && !t.includes('As funds allow'));
     check('rows stay in due-date order even with the funding line showing', duesNow.length > 5);
     $('btn-reset').click();
@@ -174,6 +185,17 @@ f.addEventListener('load', async () => {
     $('btn-order-reset').click();
     check('undo reorder restores the ranks', rankOfName(dragName) === dRank && rankOfName(targetName) === tRank);
 
+    // rank decides who gets the money: rank Water - outdoor above PG&E and the $35 Water - indoor loses out instead
+    const dt2 = new w.DataTransfer();
+    rows().find((r) => r.dataset.name === 'Water - outdoor').dispatchEvent(new w.DragEvent('dragstart', { bubbles: true, dataTransfer: dt2 }));
+    const pg = rows().find((r) => r.dataset.name === 'PG&E');
+    pg.dispatchEvent(new w.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt2 }));
+    pg.dispatchEvent(new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt2 }));
+    const nowTinted = [...new Set([...d.querySelectorAll('#priority tr.below')].map((r) => r.dataset.name))];
+    check('re-ranking changes who is covered (Water - outdoor now wins, Water - indoor is short)', nowTinted.includes('Water - indoor') && !nowTinted.includes('Water - outdoor'), nowTinted.join(', '));
+    $('btn-order-reset').click();
+    check('undo puts the shortfall back on Water - outdoor', [...new Set([...d.querySelectorAll('#priority tr.below')].map((r) => r.dataset.name))].join() === 'Water - outdoor');
+
     // due-date order, optional last
     const dueCells = rows().map(dueOf).filter(Boolean);
     const firstFlex = dueCells.findIndex((t) => t.includes('As funds allow'));
@@ -195,6 +217,7 @@ f.addEventListener('load', async () => {
     await wait(300);
     const de = d.documentElement;
     const wide = [...d.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > de.clientWidth + 1 && !e.closest('.scroll')).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.id}:${Math.round(e.getBoundingClientRect().right)}`);
+    check('on a phone the six tiles are 3 rows of 2', tileRows().join() === '2,2,2', tileRows().join());
     check('no horizontal overflow at 390px', de.scrollWidth <= de.clientWidth + 1, `scrollWidth=${de.scrollWidth} clientWidth=${de.clientWidth} wide=${wide.join(' ')}`);
     check('no uncaught errors', errs.length === 0, errs.join(';'));
   } catch (e) {

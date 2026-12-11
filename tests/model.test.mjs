@@ -153,20 +153,41 @@ test('break-even participation scales with expenses/income', () => {
   assert.ok(Math.abs(m.breakEvenPct - (50 * m.annualExpenses) / m.annualIncome) < 1e-9);
 });
 
-test('funding line walks every occurrence in priority order and skips ahead', () => {
+test('funds are checked by each bill\'s due date, in priority order, with skip-ahead', () => {
   const ex = [
     mk({ name: 'A', rank: 1, frequency: 'monthly', estimatedAmount: 1000 }),
     mk({ name: 'B', rank: 2, frequency: 'monthly', estimatedAmount: 1000 }),
     mk({ name: 'C', rank: 3, frequency: 'one-time', estimatedAmount: 400 }),
   ];
   const sim = simulate(base(ex, 0), emptyLevers(), 16);
-  const rows = fundingLine(sim.items, 3500, '2027-02-28');
-  // A x3 (Dec 2, Jan 2, Feb 2), B x3, C x1 = 7 occurrences
+  const fundsOn = (d) => (d < '2026-12-31' ? 1500 : 3500); // $1,500 by December's due dates, $3,500 afterwards
+  const rows = fundingLine(sim.items, fundsOn, '2027-02-28');
+  // A x3 (Dec 2, Jan 2, Feb 2), B x3, C x1 = 7 occurrences, in priority order
   assert.deepEqual(rows.map((r) => `${r.item.name}${r.item.due.slice(5, 7)}`), ['A12', 'A01', 'A02', 'B12', 'B01', 'B02', 'C12']);
-  assert.deepEqual(rows.map((r) => r.covered), [true, true, true, false, false, false, true]); // C fits after the line
-  assert.deepEqual(rows.map((r) => r.lineBefore), [false, false, false, true, false, false, false]);
-  assert.equal(rows.at(-1).claimed, 3400);
-  assert.equal(fundingLine(sim.items, 3500, '2026-12-31').length, 3); // only Dec occurrences
+  // Dec: A fits ($1,000 of $1,500), B does not ($2,000 > $1,500), C (rank 3) still fits after A.
+  // Jan: B01 fits ($3,000 of $3,500). Feb: B02 would be $5,000 of $3,500, so it does not.
+  assert.deepEqual(rows.map((r) => r.covered), [true, true, true, false, true, false, true]);
+  assert.equal(rows[3].shortBy, 500);
+  assert.equal(fundingLine(sim.items, fundsOn, '2026-12-31').length, 3); // only Dec occurrences
+});
+
+test('a bill is not covered if the money only arrives after its due date', () => {
+  const early = mk({ name: 'Early', rank: 1, estimatedAmount: 800, nextDue: '2026-12-02' }); // before Dec 6 income
+  const later = mk({ name: 'Later', rank: 2, estimatedAmount: 800, nextDue: '2026-12-10' }); // after it
+  const sim = simulate(base([early, later], 500), emptyLevers(), 3);
+  const rows = fundingLine(sim.items, (d) => fundsThrough(sim, 500, d), '2026-12-31');
+  assert.deepEqual(rows.map((r) => [r.item.name, r.covered]), [['Early', false], ['Later', true]]);
+  assert.equal(rows[0].available, 500);
+  assert.equal(rows[1].available, 1500);
+});
+
+test('rank decides who gets the money when two bills are due the same day', () => {
+  const ex = [mk({ name: 'Low', rank: 2, estimatedAmount: 400, nextDue: '2026-12-10' }), mk({ name: 'High', rank: 1, estimatedAmount: 400, nextDue: '2026-12-10' })];
+  const sim = simulate(base(ex, 0), emptyLevers(), 3); // $1,000 arrives Dec 6, so only $1,000 by Dec 10
+  const rows = fundingLine(sim.items, (d) => fundsThrough(sim, 600, d), '2026-12-31'); // $1,600 vs $800: both fit
+  assert.ok(rows.every((r) => r.covered));
+  const tight = fundingLine(sim.items, () => 500, '2026-12-31'); // only $500: the higher rank wins it
+  assert.deepEqual(tight.map((r) => [r.item.name, r.covered]), [['High', true], ['Low', false]]);
 });
 
 test('fundsThrough adds cash and income that arrives by the date', () => {

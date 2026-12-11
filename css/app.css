@@ -52,14 +52,15 @@ main, .banner { max-width: 1280px; margin: 0 auto; padding: 0 16px 2rem; }
 .panel-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .btns { display: flex; gap: .4rem; }
 
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1rem; } /* six tiles: 3 x 2 */
+@media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* 2 x 3 */
 .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: .8rem 1rem; }
 .kpi .label { color: var(--ink-2); font-size: .8rem; }
 .kpi .value { font-size: 1.7rem; font-weight: 600; line-height: 1.2; }
 .kpi .note { color: var(--ink-2); font-size: .8rem; }
 .kpi.bad .value { color: var(--critical); } .kpi.ok .value { color: var(--good); }
 
-.layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 1rem; align-items: start; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 1rem; align-items: start; }
 .layout > *, .stack, .panel, .kpi { min-width: 0; }
 @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 520px) { .top { flex-direction: column; } .kpi .value { font-size: 1.4rem; } }

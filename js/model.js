@@ -264,6 +264,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   let weekIncome = 0, weekPaid = 0;
   const unpaid = items.slice();
   const weeks = [];
+  const cumIncome = new Map(); // day -> all income received through that day
   const monthMap = new Map(); // calendar month -> {month, first, last, income, balance}
 
   const incomeOn = (d) => (dayOfWeek(d) === 0 ? gross * (localPctFor(d, exceptions) / 100) : 0) + (help.get(d) || 0);
@@ -290,6 +291,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
     helpTotal += helpToday;
     cash += income;
     incomeTotal += income;
+    cumIncome.set(day, incomeTotal);
     const mk = day.slice(0, 7);
     const mo = monthMap.get(mk) || { month: mk, first: day, last: day, income: 0, balance: cash };
     mo.income += income;
@@ -330,7 +332,7 @@ export function simulate(input, levers = emptyLevers(), horizonWeeks = 52) {
   const breakEvenPct = incomeTotal > 0 ? ((levers.participationPct ?? baseline.participationPct) * annualExpenses) / incomeTotal : null;
 
   return {
-    items, weeks, months: [...monthMap.values()], startBalance: localeBalance, minCash, endCash: cash,
+    items, weeks, months: [...monthMap.values()], cumIncome, firstDay: asOf, lastDay: endDay, startBalance: localeBalance, minCash, endCash: cash,
     metrics: {
       annualIncome: incomeTotal, annualDistrictHelp: helpTotal, annualExpenses, gap,
       monthlyGap: gap / ((horizonWeeks * 12) / 52), // 52 weeks = 12 months, so a month is a twelfth
@@ -373,31 +375,37 @@ export function monthlySummary(sim) {
   return rows;
 }
 
-// ---- Funding line over a horizon ---------------------------------------------------
+// ---- Are the funds there by the due date? ----------------------------------------------
 
-/** Cash on hand plus all income (local giving and district help) arriving through `through`. */
+/** Locale balance plus all income (local giving and district help) received through `through`. */
 export function fundsThrough(sim, localeBalance, through) {
-  return localeBalance + sim.weeks.filter((w) => w.date <= through).reduce((s, w) => s + w.income, 0);
+  if (through < sim.firstDay) return localeBalance;
+  return localeBalance + (sim.cumIncome.get(through > sim.lastDay ? sim.lastDay : through) ?? 0);
 }
 
 /**
- * Every bill occurrence due on or before `through`, in priority order (rank, then name, then date),
- * checked against `funds`. A bill is "covered" if the funds not already claimed by higher-priority
- * bills still cover it in full; one that doesn't fit is skipped and cheaper ones below can still be
- * covered (same skip-ahead rule as the simulation). Each row gets the running total of covered
- * bills so far, and the first uncovered row is flagged as where the funding line falls.
- * items: simulate().items; returns [{item, covered, claimed, lineBefore}]
+ * For every bill occurrence due on or before `through`: is the money there by its due date?
+ *
+ * Bills are taken in priority order (rank, then name, then date). A bill is "covered" if the money
+ * available through its due date (`fundsOn(date)`) still pays for it after the bills that outrank it
+ * and are due on or before that same date have taken their share. Bills due later do not count
+ * against it (that money has not been needed yet), and a bill that is not covered takes nothing, so a
+ * cheaper bill can still fit (skip-ahead). Optional bills have no due date, so they are checked at
+ * the end of their month instead.
+ * items: simulate().items; returns [{item, covered, available, claimed, shortBy}]
  */
-export function fundingLine(items, funds, through) {
-  const rows = items
+export function fundingLine(items, fundsOn, through) {
+  const when = (i) => (i.flexible ? addMonths(i.due, 1) : i.due);
+  const ordered = items
     .filter((i) => i.due <= through)
     .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
-  let claimed = 0, lineSeen = false;
-  return rows.map((item) => {
-    const covered = claimed + item.amount <= funds + 0.005;
-    if (covered) claimed += item.amount;
-    const lineBefore = !covered && !lineSeen;
-    if (lineBefore) lineSeen = true;
-    return { item, covered, claimed, lineBefore };
+  const coveredSoFar = [];
+  return ordered.map((item) => {
+    const w = when(item);
+    const claimed = coveredSoFar.reduce((sum, c) => (when(c) <= w ? sum + c.amount : sum), 0);
+    const available = fundsOn(w);
+    const covered = claimed + item.amount <= available + 0.005;
+    if (covered) coveredSoFar.push(item);
+    return { item, covered, available, claimed, shortBy: covered ? 0 : claimed + item.amount - available };
   });
 }

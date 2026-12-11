@@ -25,6 +25,13 @@
   <section class="kpis" id="kpis" aria-label="Key numbers"></section>
 
   <div class="layout">
+    <section class="panel">
+      <h2>Income, bills and locale balance by month</h2>
+      <p class="hint" id="chart-note"></p>
+      <div class="chart" id="chart-main"></div>
+      <details class="tableview"><summary>Show as table</summary><div id="table-main"></div></details>
+    </section>
+
     <aside class="panel levers" aria-label="Levers">
       <div class="panel-head">
         <h2>Levers</h2>
@@ -49,16 +56,9 @@
         <label class="field">Cut all recurring by <output id="o-cut"></output>
           <input type="range" id="in-cut" min="0" max="50" step="1">
         </label>
-        <p class="hint">Or switch individual expenses off in the priority list.</p>
+        <p class="hint">Or switch individual expenses off in the Expenses list.</p>
       </div>
     </aside>
-
-    <section class="panel">
-      <h2>Income, bills and locale balance by month</h2>
-      <p class="hint" id="chart-note"></p>
-      <div class="chart" id="chart-main"></div>
-      <details class="tableview"><summary>Show as table</summary><div id="table-main"></div></details>
-    </section>
   </div>
 
   <section class="panel">
