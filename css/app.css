@@ -156,8 +156,12 @@ select { max-width: 100%; min-width: 0; }
 /* Bills below the funding line */
 tr.below td { background: var(--critical-bg); }
 
-/* Expenses grid: every column the same width (the drag handle stays narrow); scrolls sideways on a phone */
-#priority { table-layout: fixed; min-width: 980px; }
-#priority th, #priority td { overflow-wrap: anywhere; }
+/* Expenses grid: columns are as wide as their content with the same gap between each pair;
+   any spare width goes to a blank last column so the gaps never stretch unevenly */
+#priority th, #priority td { padding-left: .6rem; padding-right: .6rem; }
 #priority th { white-space: normal; }
-#priority th:first-child, #priority td:first-child { width: 28px; padding-left: .3rem; padding-right: .3rem; }
+#priority th:first-child, #priority td:first-child { padding-left: .3rem; padding-right: .3rem; }
+#priority th.fill, #priority td.fill { width: 100%; padding: 0; }
+#priority td { white-space: nowrap; }
+#priority td:nth-child(4) { white-space: normal; } /* only the Expense name may wrap */
+#priority th:nth-child(4), #priority td:nth-child(4) { min-width: 12rem; } /* Expense */

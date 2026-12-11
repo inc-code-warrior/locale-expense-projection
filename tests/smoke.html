@@ -100,11 +100,16 @@ f.addEventListener('load', async () => {
     check('recurring expense shows one row per month (2-month default)', occ('Rent - resident worker') === 2, `x${occ('Rent - resident worker')}`);
     check('all ten expenses listed', ['Rent - resident minister', 'Chapel insurance', 'Pastoral insurance', 'PG&E', 'Water - indoor', 'Water - outdoor', 'Garbage', 'Internet', 'Copier'].every((n) => occ(n) >= 2));
     check('approved F-10 badges shown', pri().includes('Approved'));
-    const heads = [...d.querySelectorAll('#priority tr:first-child th')].map((t) => text(t));
+    const ths = [...d.querySelectorAll('#priority tr:first-child th')];
+    const heads = ths.map((t) => text(t));
     check('columns: Rank, On, Expense, Amount, Balance after paid, Due, Projected payment, Funds, F-10 Status',
-      heads.slice(1).join(' | ') === 'Rank | On | Expense | Amount | Balance after paid | Due | Projected payment | Funds | F-10 Status', heads.join(' | '));
-    const widths = [...d.querySelectorAll('#priority tr:first-child th')].slice(1).map((t) => t.getBoundingClientRect().width);
-    check('all columns after the drag handle are the same width', Math.max(...widths) - Math.min(...widths) < 1.5, widths.map((x) => Math.round(x)).join(','));
+      heads.slice(1, -1).join(' | ') === 'Rank | On | Expense | Amount | Balance after paid | Due | Projected payment | Funds | F-10 Status', heads.join(' | '));
+    // equal SPACE between columns: every real column has the same side padding, and columns are sized by content, not forced equal
+    const pads = ths.slice(1, -1).map((t) => { const c = w.getComputedStyle(t); return `${c.paddingLeft}/${c.paddingRight}`; });
+    const widths = ths.slice(1, -1).map((t) => t.getBoundingClientRect().width);
+    check('the gap between columns is the same everywhere (same padding on every column)', new Set(pads).size === 1, pads.join(' '));
+    check('columns are sized by their content, not forced to equal widths', Math.max(...widths) - Math.min(...widths) > 20, widths.map((x) => Math.round(x)).join(','));
+    check('a blank last column takes up the spare width', ths.at(-1).getBoundingClientRect().width > 0 && Math.abs($('priority').getBoundingClientRect().width - $('priority').parentElement.clientWidth) < 2);
     const firstRow = d.querySelector('#priority tr[data-name]');
     const cells = [...firstRow.children].map((c) => text(c));
     check('row cells follow that order: rank, expense, amount, balance after paid, due', /^\d+$/.test(cells[1]) && /^\$[\d,]+(\.\d\d)?$/.test(cells[4]) && /^\$[\d,]+$/.test(cells[5]) && /^[A-Z][a-z]{2} \d+/.test(cells[6]), cells.join(' | ').slice(0, 120));
@@ -115,7 +120,7 @@ f.addEventListener('load', async () => {
     const tinted = [...d.querySelectorAll('#priority tr.below')].map((r) => r.dataset.name);
     check('default data: only Water - outdoor (Dec 15) is not covered by its due date', tinted.length === 1 && tinted[0] === 'Water - outdoor', tinted.join(', '));
     const notCovered = d.querySelector('#priority tr.below');
-    check('not-covered row says how short it is and explains the numbers on hover', /Not covered by due date \(short \$\d+\)/.test(text(notCovered)) && /available by .*already needed/.test(notCovered.querySelector('[title*="available by"]').title), text(notCovered).slice(0, 90));
+    check('not-covered row says how short it is and explains the numbers on hover', /Not covered \(short \$\d+\)/.test(text(notCovered)) && /available by .*already needed/.test(notCovered.querySelector('[title*="available by"]').title), text(notCovered).slice(0, 90));
     const summary = d.querySelector('#priority tr.line-row');
     check('summary row at the bottom counts the uncovered bills', /^▼ 1 of \d+ bills are not covered on their due dates/.test(text(summary)), text(summary).slice(0, 80));
     check('covered rows still say Covered', pri().includes('✓ Covered'));
@@ -142,7 +147,7 @@ f.addEventListener('load', async () => {
     const below = [...d.querySelectorAll('#priority tr.below')];
     const lineRow = d.querySelector('#priority tr.line-row');
     check('when funds run short many more bills are tinted and the summary row counts them',
-      below.length > 8 && !!lineRow && !lineRow.classList.contains('ok') && new RegExp(`^▼ ${below.length} of \\d+ bills are not covered`).test(text(lineRow)) && below.every((r) => /Not covered by due date/.test(r.textContent)), text(lineRow).slice(0, 100));
+      below.length > 8 && !!lineRow && !lineRow.classList.contains('ok') && new RegExp(`^▼ ${below.length} of \\d+ bills are not covered`).test(text(lineRow)) && below.every((r) => /Not covered/.test(r.textContent)), text(lineRow).slice(0, 100));
     const firstDue = rowsNow()[0];
     check('the earliest bill (PG&E, Dec 12) is still covered by the $500 on hand', firstDue.dataset.name === 'PG&E' && !firstDue.classList.contains('below'));
     const duesNow = rowsNow().map(dueOf).filter((t) => t && !t.includes('As funds allow'));

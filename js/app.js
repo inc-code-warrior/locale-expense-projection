@@ -282,9 +282,9 @@ function renderExpenses(sim) {
     // Covered = the money is there on the due date. Timing = the day-by-day projection can still pay it late.
     const tip = off ? '' : `${money(en.r.available)} available by ${shortDate(en.r.item.flexible ? addMonths(en.due, 1) : en.due)}; ${money(en.r.claimed)} already needed by higher-ranked bills due by then; this bill is ${money(en.r.item.amount)}.`;
     const coverage = off ? ''
-      : !en.r.covered ? `<span class="late" title="${esc(tip)}">▲ Not covered by due date (short ${money(en.r.shortBy)})</span>`
-      : !it.paidOn ? `<span class="late" title="${esc(tip)}">◷ Covered, but not paid in 12 months</span>`
-      : it.daysLate > 0 ? `<span class="late" title="${esc(tip)}">◷ Covered, paid ${it.daysLate}d late (${esc(shortDate(it.paidOn))})</span>`
+      : !en.r.covered ? `<span class="late" title="${esc(tip)}">▲ Not covered (short ${money(en.r.shortBy)})</span>`
+      : !it.paidOn ? `<span class="late" title="${esc(tip)}">◷ Covered, not paid in 12 mo.</span>`
+      : it.daysLate > 0 ? `<span class="late" title="${esc(tip)} Paid ${esc(shortDate(it.paidOn))}.">◷ Covered, paid ${it.daysLate}d late</span>`
       : `<span class="ontime" title="${esc(tip)}">✓ Covered</span>`;
     const balanceCell = off ? '' : it.paidOn ? `<span title="After paying on ${esc(shortDate(it.paidOn))}">${money(it.balanceAfter)}</span>` : '<span class="muted">–</span>';
     rows += `<tr class="drag ${off ? 'off' : ''} ${first ? '' : 'repeat'} ${!off && !en.r.covered ? 'below' : ''}" draggable="true" data-name="${esc(en.name)}">
@@ -297,16 +297,16 @@ function renderExpenses(sim) {
       <td>${e.required === false ? '<span class="muted">As funds allow</span>' : `${en.due !== '9999' ? esc(shortDate(en.due)) : ''}${overdue ? ' <span class="late">overdue</span>' : ''}`}</td>
       <td>${off ? '' : payText(it)}</td>
       <td>${coverage}</td>
-      <td>${f10Badge(e)}</td></tr>`;
+      <td>${f10Badge(e)}</td><td class="fill"></td></tr>`;
   }
-  if (!rows) rows = '<tr><td colspan="10" class="muted">No bills due in this window.</td></tr>';
+  if (!rows) rows = '<tr><td colspan="11" class="muted">No bills due in this window.</td></tr>';
   else if (occ.length && !uncovered.length) {
-    rows += `<tr class="line-row ok"><td colspan="10"><span>▲ All ${occ.length} bills due through ${esc(shortDate(through))} are covered by the money available on their due dates.</span></td></tr>`;
+    rows += `<tr class="line-row ok"><td colspan="11"><span>▲ All ${occ.length} bills due through ${esc(shortDate(through))} are covered by the money available on their due dates.</span></td></tr>`;
   } else if (occ.length) {
     const names = [...new Set(uncovered.map((x) => x.name))];
-    rows += `<tr class="line-row"><td colspan="10"><span>▼ ${uncovered.length} of ${occ.length} bills are not covered on their due dates (tinted red): ${names.slice(0, 4).map(esc).join(', ')}${names.length > 4 ? ', …' : ''}. Higher-ranked bills got the money first; a cheaper one further down can still be covered.</span></td></tr>`;
+    rows += `<tr class="line-row"><td colspan="11"><span>▼ ${uncovered.length} of ${occ.length} bills are not covered on their due dates (tinted red): ${names.slice(0, 4).map(esc).join(', ')}${names.length > 4 ? ', …' : ''}. Higher-ranked bills got the money first; a cheaper one further down can still be covered.</span></td></tr>`;
   }
-  $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th class="num">Amount</th><th class="num">Balance after paid</th><th>Due</th><th>Projected payment</th><th>Funds</th><th>F-10 Status</th></tr>` + rows;
+  $('priority').innerHTML = `<tr><th></th><th class="num">Rank</th><th>On</th><th>Expense</th><th class="num">Amount</th><th class="num">Balance after paid</th><th>Due</th><th>Projected payment</th><th>Funds</th><th>F-10 Status</th><th class="fill"></th></tr>` + rows;
   const reordered = Object.keys(L.rankOverride).length > 0;
   $('btn-copy').hidden = $('btn-order-reset').hidden = !reordered;
 }
